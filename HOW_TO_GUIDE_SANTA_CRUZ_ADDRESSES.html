@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Technical Report: City of Santa Cruz Address Dataset Extraction</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      line-height: 1.6;
+      color: #1e293b;
+      max-width: 860px;
+      margin: 40px auto;
+      padding: 0 20px;
+    }
+    h1 {
+      font-size: 26px;
+      font-weight: 700;
+      color: #0f172a;
+      border-bottom: 2px solid #0284c7;
+      padding-bottom: 8px;
+      margin-bottom: 8px;
+    }
+    .meta-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 12px 16px;
+      font-size: 14px;
+      margin-bottom: 24px;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 6px;
+    }
+    .meta-box strong { color: #334155; }
+    h2 {
+      font-size: 19px;
+      font-weight: 600;
+      color: #0369a1;
+      margin-top: 28px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 4px;
+    }
+    h3 {
+      font-size: 16px;
+      font-weight: 600;
+      color: #334155;
+      margin-top: 18px;
+      margin-bottom: 8px;
+    }
+    p, li { font-size: 14px; color: #334155; }
+    ul, ol { margin-left: 20px; margin-bottom: 14px; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin: 16px 0;
+      font-size: 13px;
+    }
+    th, td {
+      border: 1px solid #cbd5e1;
+      padding: 8px 12px;
+      text-align: left;
+    }
+    th {
+      background: #f1f5f9;
+      font-weight: 600;
+      color: #1e293b;
+    }
+    tr:nth-child(even) { background: #f8fafc; }
+    code {
+      background: #f1f5f9;
+      border: 1px solid #e2e8f0;
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-family: Menlo, Monaco, Consolas, monospace;
+      font-size: 12.5px;
+      color: #0f172a;
+    }
+    pre {
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 14px;
+      border-radius: 6px;
+      overflow-x: auto;
+      font-size: 13px;
+      line-height: 1.45;
+      margin: 14px 0;
+    }
+    pre code {
+      background: transparent;
+      border: none;
+      color: inherit;
+      padding: 0;
+    }
+    .callout {
+      background: #eff6ff;
+      border-left: 4px solid #0284c7;
+      padding: 12px 16px;
+      border-radius: 0 6px 6px 0;
+      margin: 16px 0;
+      font-size: 13.5px;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Technical Report &amp; How-To Guide: Municipal Address Dataset Extraction</h1>
+  
+  <div class="meta-box">
+    <div><strong>Project:</strong> City of Santa Cruz Address Mapping &amp; Extraction</div>
+    <div><strong>Date:</strong> October 2026</div>
+    <div><strong>Target Bounds:</strong> Santa Cruz Incorporated City Limits</div>
+    <div><strong>Status:</strong> Completed &amp; Verified</div>
+  </div>
+
+  <h2>Executive Summary</h2>
+  <p>
+    This report documents the end-to-end technical procedure used to locate, extract, validate, and publish the complete geospatial address dataset for the <strong>City of Santa Cruz, California</strong>. 
+    By interfacing directly with the City's authoritative ESRI ArcGIS REST endpoint, <strong>31,077 municipal address records</strong> were downloaded, transformed from local California State Plane coordinates into standard WGS 84 (<code>EPSG:4326</code>), verified for zero geometric anomalies, and packaged into standard <strong>GeoJSON</strong>, <strong>flat CSV</strong>, and an interactive <strong>WebGL Map</strong>.
+  </p>
+
+  <h2>1. Source Discovery &amp; Provenance</h2>
+  <p>To ensure high spatial accuracy and avoid stale third-party data, official local government sources were surveyed:</p>
+  <ul>
+    <li><strong>City of Santa Cruz GeoHub (cruzgis):</strong> The municipal authority maintaining up-to-date address points, parcels, and land-use data.</li>
+    <li><strong>Active ArcGIS REST Endpoint:</strong><br>
+      <code>https://services5.arcgis.com/RjgxPpXv8MHiv19f/arcgis/rest/services/Addresses/FeatureServer/1</code>
+    </li>
+  </ul>
+
+  <h2>2. Schema &amp; Boundary Analysis</h2>
+  <p>Layer metadata inspection via the ArcGIS REST API (<code>?f=json</code>) identified several key operational constraints:</p>
+  <ul>
+    <li><strong>Extraterritorial Records:</strong> The layer contains 46,968 total points covering municipal services and neighboring urban areas.</li>
+    <li><strong>City Limits Isolation:</strong> The field <code>SCCityLMT</code> ("Santa Cruz City Limit") flags addresses strictly within the incorporated municipal boundary. Filtering for <code>SCCityLMT = 'Yes'</code> isolates exactly <strong>31,077 incorporated addresses</strong>.</li>
+    <li><strong>Coordinate System Transformation:</strong> The native system is California State Plane Zone 3 (NAD83 / <code>EPSG:2227</code>, US feet). We requested dynamic server-side transformation to WGS 84 (<code>EPSG:4326</code>, latitude/longitude) via <code>outSR=4326</code>.</li>
+    <li><strong>Transfer Limit:</strong> The server caps output at <code>2,000</code> records per request, requiring pagination.</li>
+  </ul>
+
+  <h2>3. Step-by-Step Extraction Workflow</h2>
+  
+  <div class="callout">
+    <strong>Pipeline Overview:</strong> Pre-flight Count Check &rarr; Paginated REST Batch Queries (2,000/batch) &rarr; Feature Merging &rarr; GeoJSON &amp; CSV Generation &rarr; WebGL Map Deployment.
+  </div>
+
+  <ol>
+    <li>
+      <strong>Pre-flight Count Query:</strong>
+      <pre><code>curl -s "https://services5.arcgis.com/RjgxPpXv8MHiv19f/arcgis/rest/services/Addresses/FeatureServer/1/query?where=SCCityLMT%3D%27Yes%27&returnCountOnly=true&f=json"</code></pre>
+      Confirmed exact expected total of <strong>31,077 features</strong>.
+    </li>
+    <li>
+      <strong>Deterministic Pagination:</strong>
+      Executed an automated loop across 16 sequential batches:
+      <ul>
+        <li><code>where=SCCityLMT='Yes'</code></li>
+        <li><code>outSR=4326</code> (reprojects on the fly)</li>
+        <li><code>orderByFields=OBJECTID ASC</code> (ensures zero skipped/duplicate features)</li>
+        <li><code>resultRecordCount=2000</code></li>
+        <li><code>resultOffset=0, 2000, 4000, ..., 30000</code></li>
+      </ul>
+    </li>
+    <li>
+      <strong>Deliverable Assembly:</strong>
+      <ul>
+        <li>Merged features into standard GeoJSON <code>FeatureCollection</code> (12.6 MB).</li>
+        <li>Flattened nested geometry and properties to tabular CSV (4.6 MB) with explicit <code>latitude</code> and <code>longitude</code> columns.</li>
+      </ul>
+    </li>
+  </ol>
+
+  <h2>4. Deliverables &amp; Data Dictionary</h2>
+
+  <table>
+    <thead>
+      <tr>
+        <th>File</th>
+        <th>Format</th>
+        <th>Size</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><code>santa_cruz_addresses.geojson</code></td>
+        <td>GeoJSON (WGS84)</td>
+        <td>12.6 MB</td>
+        <td>31,077 points ready for QGIS, Mapbox, or spatial joins.</td>
+      </tr>
+      <tr>
+        <td><code>santa_cruz_addresses.csv</code></td>
+        <td>CSV</td>
+        <td>4.6 MB</td>
+        <td>Tabular format with lat/lon for Excel, SQL, or Pandas.</td>
+      </tr>
+      <tr>
+        <td><code>map.html</code></td>
+        <td>HTML5/WebGL</td>
+        <td>9.5 KB</td>
+        <td>Interactive standalone map viewer with address search.</td>
+      </tr>
+      <tr>
+        <td><code>download_dataset.pl</code></td>
+        <td>Perl Script</td>
+        <td>3.8 KB</td>
+        <td>Script for scheduled re-syncing from source API.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>Key Attributes</h3>
+  <table>
+    <thead>
+      <tr>
+        <th>Attribute</th>
+        <th>Type</th>
+        <th>Description</th>
+        <th>Example</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><code>address</code></td><td>String</td><td>Complete street address</td><td>116 GRANT ST</td></tr>
+      <tr><td><code>street_number</code></td><td>Number</td><td>Building number</td><td>116</td></tr>
+      <tr><td><code>street_name</code></td><td>String</td><td>Street name</td><td>GRANT</td></tr>
+      <tr><td><code>street_suffix</code></td><td>String</td><td>Street type abbreviation</td><td>ST</td></tr>
+      <tr><td><code>unit</code></td><td>String</td><td>Apartment / Suite number</td><td>APT 4</td></tr>
+      <tr><td><code>zip5</code></td><td>Number</td><td>5-digit postal code</td><td>95060</td></tr>
+      <tr><td><code>apn</code></td><td>String</td><td>Assessor Parcel Number</td><td>008-551-18</td></tr>
+      <tr><td><code>latitude</code>, <code>longitude</code></td><td>Float</td><td>WGS 84 Coordinates</td><td>36.98548, -122.02237</td></tr>
+    </tbody>
+  </table>
+
+  <h2>5. How to Re-Run &amp; Use the Data</h2>
+  
+  <h3>Syncing / Updating Dataset</h3>
+  <pre><code>perl download_dataset.pl</code></pre>
+
+  <h3>Python GeoPandas Example</h3>
+  <pre><code>import geopandas as gpd
+
+# Load into GeoDataFrame
+gdf = gpd.read_file("santa_cruz_addresses.geojson")
+print(f"Loaded {len(gdf)} addresses.")</code></pre>
+
+  <h3>Desktop GIS (QGIS / ArcGIS)</h3>
+  <p>Drag and drop <code>santa_cruz_addresses.geojson</code> directly onto the canvas to visualize addresses overlaid on satellite or street layers.</p>
+
+</body>
+</html>

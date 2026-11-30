@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Geospatial GIS Web Application</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body, html { width: 100%; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; overflow: hidden; }
+    
+    #app-container { display: flex; width: 100%; height: 100%; position: relative; }
+    #map { flex: 1; height: 100%; position: relative; }
+
+    /* Sidebar Styling */
+    #sidebar {
+      width: 380px;
+      height: 100%;
+      background: #ffffff;
+      border-right: 1px solid #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      z-index: 10;
+      box-shadow: 2px 0 12px rgba(0,0,0,0.05);
+      transition: transform 0.25s ease;
+    }
+
+    .sidebar-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid #e2e8f0;
+      background: #f8fafc;
+    }
+
+    .app-title { font-size: 17px; font-weight: 700; color: #0f172a; display: flex; align-items: center; gap: 8px; }
+    .app-subtitle { font-size: 12px; color: #64748b; margin-top: 3px; }
+
+    .sidebar-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 20px;
+    }
+
+    .section-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: #64748b;
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .form-control {
+      width: 100%;
+      padding: 8px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 13px;
+      outline: none;
+      background: #ffffff;
+      color: #1e293b;
+      margin-bottom: 14px;
+    }
+    .form-control:focus { border-color: #0284c7; box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.2); }
+
+    /* Upload Box */
+    .upload-zone {
+      border: 2px dashed #cbd5e1;
+      border-radius: 10px;
+      padding: 16px;
+      text-align: center;
+      background: #f8fafc;
+      cursor: pointer;
+      margin-bottom: 18px;
+      transition: all 0.2s ease;
+    }
+    .upload-zone:hover, .upload-zone.dragover {
+      border-color: #0284c7;
+      background: #eff6ff;
+    }
+    .upload-icon { font-size: 24px; color: #0284c7; margin-bottom: 4px; }
+    .upload-text { font-size: 13px; font-weight: 600; color: #334155; }
+    .upload-hint { font-size: 11px; color: #94a3b8; margin-top: 2px; }
+    #layer-file-input { display: none; }
+
+    /* Layer Items List */
+    #layers-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .layer-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 12px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+      transition: transform 0.15s, box-shadow 0.15s;
+      cursor: default;
+    }
+    .layer-card.dragging {
+      opacity: 0.5;
+      background: #f1f5f9;
+      border: 1px dashed #0284c7;
+    }
+    .layer-card:hover {
+      box-shadow: 0 4px 10px rgba(0,0,0,0.08);
+      border-color: #cbd5e1;
+    }
+
+    .layer-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .drag-handle {
+      cursor: grab;
+      color: #94a3b8;
+      font-size: 14px;
+      user-select: none;
+      padding: 2px 4px;
+    }
+    .drag-handle:active { cursor: grabbing; }
+
+    .layer-visibility-cb {
+      width: 16px;
+      height: 16px;
+      cursor: pointer;
+      accent-color: #0284c7;
+    }
+
+    .layer-title-text {
+      flex: 1;
+      font-size: 13px;
+      font-weight: 600;
+      color: #1e293b;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .layer-badge {
+      font-size: 10.5px;
+      background: #f1f5f9;
+      color: #475569;
+      padding: 2px 6px;
+      border-radius: 999px;
+      font-weight: 600;
+    }
+
+    .layer-tools {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .btn-icon {
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      color: #64748b;
+      padding: 4px 6px;
+      border-radius: 4px;
+      font-size: 12px;
+      line-height: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.15s, color 0.15s;
+    }
+    .btn-icon:hover { background: #f1f5f9; color: #0f172a; }
+    .btn-icon.btn-danger:hover { background: #fee2e2; color: #ef4444; }
+
+    /* Layer Controls Drawer */
+    .layer-details {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 8px;
+      padding-top: 6px;
+      border-top: 1px solid #f1f5f9;
+      font-size: 11.5px;
+      color: #64748b;
+    }
+
+    .color-picker-wrap {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .color-input {
+      -webkit-appearance: none;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      width: 22px;
+      height: 22px;
+      cursor: pointer;
+      background: none;
+      padding: 0;
+    }
+    .color-input::-webkit-color-swatch-wrapper { padding: 0; }
+    .color-input::-webkit-color-swatch { border: none; border-radius: 3px; }
+
+    .opacity-slider {
+      width: 100%;
+      height: 4px;
+      border-radius: 2px;
+      accent-color: #0284c7;
+      cursor: pointer;
+    }
+
+    /* Empty state */
+    .empty-state {
+      text-align: center;
+      padding: 24px 12px;
+      color: #94a3b8;
+      font-size: 13px;
+      border: 1px dashed #e2e8f0;
+      border-radius: 8px;
+      margin-bottom: 16px;
+    }
+
+    /* Popup Styling */
+    .maplibregl-popup-content {
+      border-radius: 10px;
+      padding: 14px 16px;
+      font-size: 12.5px;
+      line-height: 1.5;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+      max-width: 340px;
+      max-height: 380px;
+      overflow-y: auto;
+    }
+    .popup-header {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #0284c7;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 4px;
+      margin-bottom: 8px;
+    }
+    .popup-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .popup-table td { padding: 3px 0; border-bottom: 1px solid #f8fafc; }
+    .popup-key { color: #64748b; font-weight: 500; width: 40%; vertical-align: top; }
+    .popup-val { color: #0f172a; font-weight: 600; word-break: break-word; }
+
+    /* Drop Overlay for Map Canvas */
+    #map-drop-overlay {
+      position: absolute;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(2, 132, 199, 0.2);
+      border: 4px dashed #0284c7;
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .drop-message {
+      background: white;
+      padding: 16px 28px;
+      border-radius: 12px;
+      font-size: 16px;
+      font-weight: 700;
+      color: #0284c7;
+      box-shadow: 0 8px 30px rgba(0,0,0,0.2);
+    }
+  </style>
+</head>
+<body>
+  <div id="app-container">
+    
+    <!-- Sidebar -->
+    <div id="sidebar">
+      <div class="sidebar-header">
+        <div class="app-title">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0284c7" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+          Geospatial GIS Viewer
+        </div>
+        <div class="app-subtitle">Interactive Multi-Layer Web GIS Application</div>
+      </div>
+
+      <div class="sidebar-body">
+        
+        <!-- Basemap Selection -->
+        <div class="section-title">Basemap (Enterprise Non-OSM)</div>
+        <select id="basemap-select" class="form-control">
+          <option value="esri-street" selected>Esri World Street Map</option>
+          <option value="esri-imagery">Esri Satellite Imagery</option>
+          <option value="esri-gray">Esri Light Gray Canvas</option>
+          <option value="usgs-topo">USGS Topo (US Public Domain)</option>
+        </select>
+
+        <!-- Add Layer Zone -->
+        <div class="section-title">Data Layers</div>
+        <div class="upload-zone" id="upload-zone" onclick="document.getElementById('layer-file-input').click()">
+          <div class="upload-icon">＋</div>
+          <div class="upload-text">Add GeoJSON / JSON File</div>
+          <div class="upload-hint">Drag &amp; drop files here or click to browse</div>
+          <input type="file" id="layer-file-input" accept=".geojson,.json" multiple />
+        </div>
+
+        <!-- Layers List -->
+        <div id="layers-list">
+          <!-- Dynamically populated layer items -->
+        </div>
+
+        <!-- Feature Search -->
+        <div class="section-title">Feature Attribute Search</div>
+        <input type="text" id="feature-search" class="form-control" placeholder="Search address, APN, or name..." />
+
+      </div>
+    </div>
+
+    <!-- Map Canvas -->
+    <div id="map"></div>
+    <div id="map-drop-overlay"><div class="drop-message">Drop GeoJSON file to add new layer</div></div>
+  </div>
+
+  <script>
+    // Color Palette for Auto-Assigning Layer Colors
+    const PALETTE = [
+      '#0284c7', // Sky Blue
+      '#10b981', // Emerald
+      '#f59e0b', // Amber
+      '#8b5cf6', // Violet
+      '#ef4444', // Red
+      '#ec4899', // Pink
+      '#06b6d4', // Cyan
+      '#84cc16', // Lime
+      '#f97316'  // Orange
+    ];
+    let nextColorIdx = 0;
+
+    // Basemaps list (Non-OSM)
+    const BASEMAPS = ['esri-street', 'esri-imagery', 'esri-gray', 'usgs-topo'];
+
+    // Map Initialization
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: {
+        version: 8,
+        sources: {
+          'esri-street': {
+            type: 'raster',
+            tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'],
+            tileSize: 256,
+            attribution: 'Tiles &copy; Esri &mdash; Sources: Esri, TomTom, USGS'
+          },
+          'esri-imagery': {
+            type: 'raster',
+            tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+            tileSize: 256,
+            attribution: 'Tiles &copy; Esri &mdash; Maxar, Earthstar Geographics'
+          },
+          'esri-gray': {
+            type: 'raster',
+            tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}'],
+            tileSize: 256,
+            attribution: 'Tiles &copy; Esri &mdash; DeLorme, NAVTEQ'
+          },
+          'usgs-topo': {
+            type: 'raster',
+            tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}'],
+            tileSize: 256,
+            attribution: 'USGS The National Map (US Public Domain)'
+          }
+        },
+        layers: [
+          { id: 'esri-street', type: 'raster', source: 'esri-street', layout: { visibility: 'visible' } },
+          { id: 'esri-imagery', type: 'raster', source: 'esri-imagery', layout: { visibility: 'none' } },
+          { id: 'esri-gray', type: 'raster', source: 'esri-gray', layout: { visibility: 'none' } },
+          { id: 'usgs-topo', type: 'raster', source: 'usgs-topo', layout: { visibility: 'none' } }
+        ]
+      },
+      center: [-122.0308, 36.9741],
+      zoom: 13
+    });
+
+    map.addControl(new maplibregl.NavigationControl(), 'top-right');
+    map.addControl(new maplibregl.ScaleControl(), 'bottom-right');
+
+    // Basemap Switcher Event
+    document.getElementById('basemap-select').addEventListener('change', (e) => {
+      const selected = e.target.value;
+      BASEMAPS.forEach(id => {
+        if (map.getLayer(id)) {
+          map.setLayoutProperty(id, 'visibility', (id === selected) ? 'visible' : 'none');
+        }
+      });
+    });
+
+    // Layer Store (Array of layer objects in visual order from Top to Bottom)
+    // userLayers[0] is rendered at the top of the map stack.
+    let userLayers = [];
+    let draggedLayerId = null;
+    let isMapReady = false;
+    let pendingLayers = [];
+
+    // Helper: Generate unique ID
+    function uid() {
+      return 'layer_' + Math.random().toString(36).substr(2, 9);
+    }
+
+    // Add a new GeoJSON dataset as an interactive layer
+    function addGeoJsonLayer(name, geojsonData) {
+      if (!isMapReady) {
+        pendingLayers.push([name, geojsonData]);
+        return;
+      }
+
+      if (!geojsonData || !geojsonData.features) {
+        alert(`File "${name}" is not a valid GeoJSON FeatureCollection.`);
+        return;
+      }
+
+      const layerId = uid();
+      const color = PALETTE[nextColorIdx % PALETTE.length];
+      nextColorIdx++;
+
+      // Detect geometry types
+      const geomTypes = new Set();
+      const bounds = new maplibregl.LngLatBounds();
+      let validCoords = false;
+
+      geojsonData.features.forEach(f => {
+        if (!f.geometry) return;
+        geomTypes.add(f.geometry.type);
+        expandBounds(bounds, f.geometry);
+        validCoords = true;
+      });
+
+      // Add GeoJSON Source
+      map.addSource(layerId, {
+        type: 'geojson',
+        data: geojsonData
+      });
+
+      const subLayerIds = [];
+
+      // Check if dataset has IncomeCategory or MedianHouseholdIncome for data-driven polygon fill
+      const hasIncome = geojsonData.features.some(f => f.properties && (f.properties.IncomeCategory || f.properties.MedianHouseholdIncome !== undefined));
+      const fillColorExpr = hasIncome ? [
+        'match',
+        ['get', 'IncomeCategory'],
+        'Tier I - Very High (> $140k)', '#10b981',       // Emerald Green (Very High)
+        'Tier II - High ($115k - $140k)', '#84cc16',     // Lime Green (High)
+        'Tier III - Moderate ($95k - $115k)', '#f59e0b',  // Amber (Moderate)
+        'Tier IV - Low ($75k - $95k)', '#f97316',        // Orange (Low)
+        'Tier V - Very Low (< $75k)', '#ef4444',         // Red (Very Low)
+        '#94a3b8'                                        // Slate Gray (No Data / Fallback)
+      ] : color;
+
+      // If Polygons exist: add fill and stroke
+      if (geomTypes.has('Polygon') || geomTypes.has('MultiPolygon')) {
+        const fillId = `${layerId}_fill`;
+        map.addLayer({
+          id: fillId,
+          type: 'fill',
+          source: layerId,
+          paint: {
+            'fill-color': fillColorExpr,
+            'fill-opacity': hasIncome ? 0.52 : 0.45
+          }
+        });
+        subLayerIds.push(fillId);
+
+        const outlineId = `${layerId}_outline`;
+        map.addLayer({
+          id: outlineId,
+          type: 'line',
+          source: layerId,
+          layout: {
+            'line-join': 'round',
+            'line-cap': 'round'
+          },
+          paint: {
+            'line-color': hasIncome ? '#ffffff' : color,
+            'line-width': hasIncome ? 1.5 : 1.5,
+            'line-opacity': hasIncome ? 0.85 : 0.9
+          }
+        });
+        subLayerIds.push(outlineId);
+      }
+
+      // Check if dataset has PCICONDITI property for data-driven condition coloring
+      const hasPCI = geojsonData.features.some(f => f.properties && f.properties.PCICONDITI);
+      const lineColorExpr = hasPCI ? [
+        'match',
+        ['get', 'PCICONDITI'],
+        'Category I - Very Good', '#10b981',       // Emerald Green (Good)
+        'Category II - Good (Non-Load)', '#84cc16', // Lime (Good Non-Load)
+        'Category III - Good (Load)', '#f59e0b',    // Amber (Fair/Good Load)
+        'Category IV - Poor', '#f97316',            // Orange (Poor)
+        'Category V - Very Poor', '#ef4444',        // Red (Very Poor)
+        color
+      ] : color;
+
+      // If Lines exist: add line layer with high visibility and condition coloring
+      if (geomTypes.has('LineString') || geomTypes.has('MultiLineString')) {
+        const lineId = `${layerId}_line`;
+        map.addLayer({
+          id: lineId,
+          type: 'line',
+          source: layerId,
+          layout: {
+            'line-join': 'round',
+            'line-cap': 'round'
+          },
+          paint: {
+            'line-color': lineColorExpr,
+            'line-width': [
+              'interpolate', ['linear'], ['zoom'],
+              10, 2.5,
+              13, 4.5,
+              16, 7.5
+            ],
+            'line-opacity': 0.95
+          }
+        });
+        subLayerIds.push(lineId);
+      }
+
+      // Check if dataset has PavementStatus for data-driven condition coloring on address points
+      const hasPavementStatus = geojsonData.features.some(f => f.properties && f.properties.PavementStatus);
+      const circleColorExpr = hasPavementStatus ? [
+        'match',
+        ['get', 'PavementStatus'],
+        'Category I - Very Good', '#10b981',        // Emerald Green (Very Good)
+        'Category II - Good (Non-Load)', '#84cc16',  // Lime Green (Good Non-Load)
+        'Category III - Good (Load)', '#f59e0b',     // Amber (Good Load)
+        'Category IV - Poor', '#f97316',             // Orange (Poor)
+        'Category V - Very Poor', '#ef4444',         // Red (Very Poor)
+        '#94a3b8'                                    // Muted Slate Gray (Other / Unmatched)
+      ] : color;
+
+      // If Points exist: add circle layer with balanced size so underlying road layers remain visible
+      if (geomTypes.has('Point') || geomTypes.has('MultiPoint') || subLayerIds.length === 0) {
+        const circleId = `${layerId}_circle`;
+        map.addLayer({
+          id: circleId,
+          type: 'circle',
+          source: layerId,
+          paint: {
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 10, 2, 13, 3.8, 16, 7],
+            'circle-color': circleColorExpr,
+            'circle-stroke-width': 0.8,
+            'circle-stroke-color': '#ffffff',
+            'circle-opacity': 0.85
+          }
+        });
+        subLayerIds.push(circleId);
+      }
+
+      // Setup click inspector on sublayers
+      subLayerIds.forEach(subId => {
+        map.on('click', subId, onFeatureClick);
+        map.on('mouseenter', subId, () => { map.getCanvas().style.cursor = 'pointer'; });
+        map.on('mouseleave', subId, () => { map.getCanvas().style.cursor = ''; });
+      });
+
+      // Construct layer object
+      const layerObj = {
+        id: layerId,
+        name: name,
+        color: color,
+        hasPCI: hasPCI,
+        hasPavementStatus: hasPavementStatus,
+        hasIncome: hasIncome,
+        opacity: 0.85,
+        visible: true,
+        count: geojsonData.features.length,
+        subLayerIds: subLayerIds,
+        bounds: validCoords && !bounds.isEmpty() ? bounds : null,
+        data: geojsonData
+      };
+
+      // Add to top of list
+      userLayers.unshift(layerObj);
+
+      // Re-apply stack order
+      restackMapLayers();
+      renderLayersList();
+
+      // Fit bounds to new layer
+      if (layerObj.bounds) {
+        map.fitBounds(layerObj.bounds, { padding: 40, maxZoom: 16 });
+      }
+    }
+
+    // Helper: Recursively expand bounds
+    function expandBounds(bounds, geom) {
+      if (!geom || !geom.coordinates) return;
+      const coords = geom.coordinates;
+      if (typeof coords[0] === 'number') {
+        bounds.extend(coords);
+      } else {
+        coords.forEach(c => {
+          if (typeof c[0] === 'number') bounds.extend(c);
+          else c.forEach(sub => {
+            if (typeof sub[0] === 'number') bounds.extend(sub);
+            else sub.forEach(pt => bounds.extend(pt));
+          });
+        });
+      }
+    }
+
+    // Feature Click Popup
+    function onFeatureClick(e) {
+      if (!e.features || !e.features.length) return;
+      const feat = e.features[0];
+      const props = feat.properties;
+      const coords = e.lngLat;
+
+      const title = props.Address || props.STREETNAME || props.RoadName || props.name || props.NAME || props.STNAME || 'Feature Details';
+      let html = `<div class="popup-header">${title}</div>`;
+
+      if (props.PavementStatus || props.PCICONDITI || props.RoadCondition) {
+        const cond = props.RoadCondition || props.PCICONDITI || props.PavementStatus;
+        if (cond && cond !== 'N/A' && cond !== 'Other') {
+          const color = cond.includes('Very Good') ? '#10b981' :
+                        (cond.includes('Non-Load') ? '#84cc16' :
+                        (cond.includes('Load') ? '#f59e0b' :
+                        (cond.includes('Very Poor') ? '#ef4444' :
+                        (cond.includes('Poor') ? '#f97316' : '#64748b'))));
+          const badgeBg = cond.includes('Very Good') || cond.includes('Non-Load') ? '#ecfdf5' :
+                          (cond.includes('Poor') || cond.includes('Very Poor') ? '#fef2f2' : '#fffbeb');
+          const pciText = props.RoadPCI !== undefined && props.RoadPCI !== null ? ` (PCI ${props.RoadPCI})` : '';
+          const roadText = props.MatchedRoad && props.MatchedRoad !== 'N/A' ? ` along ${props.MatchedRoad}` : '';
+          html += `<div style="margin-bottom:8px;"><span class="badge" style="background:${badgeBg}; color:${color}; font-size:11px; padding:3px 8px; border-radius:4px; font-weight:700; border:1px solid ${color};">● Pavement: ${cond}${pciText}${roadText}</span></div>`;
+        } else if (cond === 'Other' || cond === 'N/A') {
+          html += `<div style="margin-bottom:8px;"><span class="badge" style="background:#f8fafc; color:#64748b; font-size:11px; padding:3px 8px; border-radius:4px; font-weight:700; border:1px solid #cbd5e1;">● Unmatched / Non-City Street</span></div>`;
+        }
+      }
+
+      if (props.IncomeCategory || props.MedianIncomeFormatted || props.MedianHouseholdIncome !== undefined) {
+        const incText = props.MedianIncomeFormatted || (props.MedianHouseholdIncome ? `$${Number(props.MedianHouseholdIncome).toLocaleString()}` : 'No Data');
+        const cat = props.IncomeCategory || 'Median Household Income';
+        const color = props.IncomeColor || (cat.includes('Tier I') ? '#10b981' : (cat.includes('Tier II') ? '#84cc16' : (cat.includes('Tier III') ? '#f59e0b' : (cat.includes('Tier IV') ? '#f97316' : (cat.includes('Tier V') ? '#ef4444' : '#94a3b8')))));
+        const badgeBg = (cat.includes('Tier I') || cat.includes('Tier II')) ? '#ecfdf5' : (cat.includes('Tier V') ? '#fef2f2' : (cat.includes('Tier IV') ? '#fff7ed' : '#fffbeb'));
+        const label = props.IncomeLabel || (cat.includes(' - ') ? cat.split(' - ')[1] : cat);
+        html += `<div style="margin-bottom:8px;"><span class="badge" style="background:${badgeBg}; color:${color}; font-size:11px; padding:3px 8px; border-radius:4px; font-weight:700; border:1px solid ${color};">💵 Median Income: ${incText} (${label})</span></div>`;
+      }
+
+      html += `<table class="popup-table">`;
+      for (const key in props) {
+        const val = props[key];
+        if (val !== null && val !== undefined && String(val).trim() !== '') {
+          html += `<tr><td class="popup-key">${key}</td><td class="popup-val">${val}</td></tr>`;
+        }
+      }
+      html += `<tr><td class="popup-key">Coordinates</td><td class="popup-val">${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}</td></tr>`;
+      html += `</table>`;
+
+      new maplibregl.Popup()
+        .setLngLat(coords)
+        .setHTML(html)
+        .addTo(map);
+    }
+
+    // Re-stack MapLibre Layers according to userLayers order
+    // In MapLibre, the last layer moved without beforeId sits on TOP.
+    // userLayers is ordered [top, middle, bottom].
+    // So we iterate userLayers in REVERSE (bottom to top) and move to top.
+    function restackMapLayers() {
+      for (let i = userLayers.length - 1; i >= 0; i--) {
+        const lyr = userLayers[i];
+        lyr.subLayerIds.forEach(subId => {
+          if (map.getLayer(subId)) {
+            map.moveLayer(subId);
+          }
+        });
+      }
+    }
+
+    // Move layer up in stack (closer to top)
+    function moveLayerUp(idx) {
+      if (idx <= 0) return;
+      const temp = userLayers[idx];
+      userLayers[idx] = userLayers[idx - 1];
+      userLayers[idx - 1] = temp;
+      restackMapLayers();
+      renderLayersList();
+    }
+
+    // Move layer down in stack (closer to bottom)
+    function moveLayerDown(idx) {
+      if (idx >= userLayers.length - 1) return;
+      const temp = userLayers[idx];
+      userLayers[idx] = userLayers[idx + 1];
+      userLayers[idx + 1] = temp;
+      restackMapLayers();
+      renderLayersList();
+    }
+
+    // Toggle layer visibility
+    function toggleVisibility(idx, isVisible) {
+      const lyr = userLayers[idx];
+      lyr.visible = isVisible;
+      const val = isVisible ? 'visible' : 'none';
+      lyr.subLayerIds.forEach(subId => {
+        if (map.getLayer(subId)) {
+          map.setLayoutProperty(subId, 'visibility', val);
+        }
+      });
+    }
+
+    // Update layer color
+    function updateLayerColor(idx, newColor) {
+      const lyr = userLayers[idx];
+      lyr.color = newColor;
+      lyr.subLayerIds.forEach(subId => {
+        if (subId.endsWith('_circle')) {
+          map.setPaintProperty(subId, 'circle-color', newColor);
+        } else if (subId.endsWith('_line') || subId.endsWith('_outline')) {
+          map.setPaintProperty(subId, 'line-color', newColor);
+        } else if (subId.endsWith('_fill')) {
+          map.setPaintProperty(subId, 'fill-color', newColor);
+        }
+      });
+    }
+
+    // Update layer opacity
+    function updateLayerOpacity(idx, opacityVal) {
+      const lyr = userLayers[idx];
+      lyr.opacity = parseFloat(opacityVal);
+      lyr.subLayerIds.forEach(subId => {
+        if (subId.endsWith('_circle')) {
+          map.setPaintProperty(subId, 'circle-opacity', lyr.opacity);
+        } else if (subId.endsWith('_line') || subId.endsWith('_outline')) {
+          map.setPaintProperty(subId, 'line-opacity', lyr.opacity);
+        } else if (subId.endsWith('_fill')) {
+          map.setPaintProperty(subId, 'fill-opacity', lyr.opacity * 0.6);
+        }
+      });
+    }
+
+    // Zoom to layer bounds
+    function zoomToLayer(idx) {
+      const lyr = userLayers[idx];
+      if (lyr.bounds) {
+        map.fitBounds(lyr.bounds, { padding: 40, maxZoom: 16 });
+      }
+    }
+
+    // Remove layer
+    function removeLayer(idx) {
+      const lyr = userLayers[idx];
+      lyr.subLayerIds.forEach(subId => {
+        if (map.getLayer(subId)) map.removeLayer(subId);
+      });
+      if (map.getSource(lyr.id)) map.removeSource(lyr.id);
+      userLayers.splice(idx, 1);
+      renderLayersList();
+    }
+
+    // Render Layer Control Cards in Sidebar
+    function renderLayersList() {
+      const container = document.getElementById('layers-list');
+      if (userLayers.length === 0) {
+        container.innerHTML = `
+          <div class="empty-state">
+            No layers loaded.<br>Use the box above to add a GeoJSON layer.
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = '';
+      userLayers.forEach((lyr, idx) => {
+        const card = document.createElement('div');
+        card.className = 'layer-card';
+        card.draggable = true;
+        card.dataset.index = idx;
+
+        // Drag and drop event listeners
+        card.addEventListener('dragstart', (e) => {
+          draggedLayerId = idx;
+          card.classList.add('dragging');
+          e.dataTransfer.effectAllowed = 'move';
+        });
+        card.addEventListener('dragend', () => {
+          card.classList.remove('dragging');
+          draggedLayerId = null;
+        });
+        card.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+        });
+        card.addEventListener('drop', (e) => {
+          e.preventDefault();
+          const targetIdx = parseInt(card.dataset.index);
+          if (draggedLayerId !== null && draggedLayerId !== targetIdx) {
+            const moved = userLayers.splice(draggedLayerId, 1)[0];
+            userLayers.splice(targetIdx, 0, moved);
+            restackMapLayers();
+            renderLayersList();
+          }
+        });
+
+        card.innerHTML = `
+          <div class="layer-header">
+            <span class="drag-handle" title="Drag to reorder layer">⋮⋮</span>
+            <input type="checkbox" class="layer-visibility-cb" ${lyr.visible ? 'checked' : ''} title="Toggle visibility" onchange="toggleVisibility(${idx}, this.checked)" />
+            <span class="layer-title-text" title="${lyr.name}">${lyr.name}</span>
+            <span class="layer-badge">${lyr.count.toLocaleString()}</span>
+            <div class="layer-tools">
+              <button class="btn-icon" title="Move layer up" onclick="moveLayerUp(${idx})" ${idx === 0 ? 'disabled style="opacity:0.3"' : ''}>▲</button>
+              <button class="btn-icon" title="Move layer down" onclick="moveLayerDown(${idx})" ${idx === userLayers.length - 1 ? 'disabled style="opacity:0.3"' : ''}>▼</button>
+              <button class="btn-icon" title="Zoom to layer" onclick="zoomToLayer(${idx})">🔍</button>
+              <button class="btn-icon btn-danger" title="Remove layer" onclick="removeLayer(${idx})">✕</button>
+            </div>
+          </div>
+          <div class="layer-details">
+            <div class="color-picker-wrap">
+              <input type="color" class="color-input" value="${lyr.color}" title="Change layer color" onchange="updateLayerColor(${idx}, this.value)" />
+            </div>
+            <input type="range" class="opacity-slider" min="0.05" max="1" step="0.05" value="${lyr.opacity}" title="Adjust layer opacity" oninput="updateLayerOpacity(${idx}, this.value)" />
+            <span style="font-size:11px; min-width:28px; text-align:right;">${Math.round(lyr.opacity * 100)}%</span>
+          </div>
+          ${lyr.hasPCI ? `
+          <div style="display:flex; flex-wrap:wrap; gap:6px; font-size:10.5px; margin-top:6px; padding-top:6px; border-top:1px dashed #e2e8f0; color:#475569;">
+            <span style="display:inline-flex; align-items:center; gap:3px;"><span style="width:7px; height:7px; border-radius:50%; background:#10b981; display:inline-block;"></span>Very Good</span>
+            <span style="display:inline-flex; align-items:center; gap:3px;"><span style="width:7px; height:7px; border-radius:50%; background:#84cc16; display:inline-block;"></span>Good (NL)</span>
+            <span style="display:inline-flex; align-items:center; gap:3px;"><span style="width:7px; height:7px; border-radius:50%; background:#f59e0b; display:inline-block;"></span>Good (L)</span>
+            <span style="display:inline-flex; align-items:center; gap:3px;"><span style="width:7px; height:7px; border-radius:50%; background:#f97316; display:inline-block;"></span>Poor</span>
+            <span style="display:inline-flex; align-items:center; gap:3px;"><span style="width:7px; height:7px; border-radius:50%; background:#ef4444; display:inline-block;"></span>Very Poor</span>
+          </div>
+          ` : ''}
+          ${lyr.hasPavementStatus ? `
+          <div style="display:flex; flex-wrap:wrap; gap:5px; font-size:10px; margin-top:6px; padding-top:6px; border-top:1px dashed #e2e8f0; color:#475569;">
+            <span style="display:inline-flex; align-items:center; gap:3px;"><span style="width:7px; height:7px; border-radius:50%; background:#10b981; display:inline-block;"></span>Very Good (13,089)</span>
+            <span style="display:inline-flex; align-items:center; gap:3px;"><span style="width:7px; height:7px; border-radius:50%; background:#84cc16; display:inline-block;"></span>Good NL (2,199)</span>
+            <span style="display:inline-flex; align-items:center; gap:3px;"><span style="width:7px; height:7px; border-radius:50%; background:#f59e0b; display:inline-block;"></span>Good L (4,673)</span>
+            <span style="display:inline-flex; align-items:center; gap:3px;"><span style="width:7px; height:7px; border-radius:50%; background:#f97316; display:inline-block;"></span>Poor (5,873)</span>
+            <span style="display:inline-flex; align-items:center; gap:3px;"><span style="width:7px; height:7px; border-radius:50%; background:#ef4444; display:inline-block;"></span>Very Poor (2,569)</span>
+            <span style="display:inline-flex; align-items:center; gap:3px;"><span style="width:7px; height:7px; border-radius:50%; background:#94a3b8; display:inline-block;"></span>Other (2,674)</span>
+          </div>
+          ` : ''}
+          ${lyr.hasIncome ? `
+          <div style="display:flex; flex-wrap:wrap; gap:5px; font-size:10px; margin-top:6px; padding-top:6px; border-top:1px dashed #e2e8f0; color:#475569;">
+            <span style="display:inline-flex; align-items:center; gap:3px;"><span style="width:7px; height:7px; border-radius:50%; background:#10b981; display:inline-block;"></span>> $140k (11)</span>
+            <span style="display:inline-flex; align-items:center; gap:3px;"><span style="width:7px; height:7px; border-radius:50%; background:#84cc16; display:inline-block;"></span>$115k–$140k (22)</span>
+            <span style="display:inline-flex; align-items:center; gap:3px;"><span style="width:7px; height:7px; border-radius:50%; background:#f59e0b; display:inline-block;"></span>$95k–$115k (13)</span>
+            <span style="display:inline-flex; align-items:center; gap:3px;"><span style="width:7px; height:7px; border-radius:50%; background:#f97316; display:inline-block;"></span>$75k–$95k (11)</span>
+            <span style="display:inline-flex; align-items:center; gap:3px;"><span style="width:7px; height:7px; border-radius:50%; background:#ef4444; display:inline-block;"></span>< $75k (10)</span>
+            <span style="display:inline-flex; align-items:center; gap:3px;"><span style="width:7px; height:7px; border-radius:50%; background:#94a3b8; display:inline-block;"></span>No Data (2)</span>
+          </div>
+          ` : ''}
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    // Handle File Selection
+    function handleFiles(files) {
+      if (!files || !files.length) return;
+      Array.from(files).forEach(file => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          try {
+            const data = JSON.parse(e.target.result);
+            const name = file.name.replace(/\.(geojson|json)$/i, '');
+            addGeoJsonLayer(name, data);
+          } catch (err) {
+            alert(`Error reading ${file.name}: ${err.message}`);
+          }
+        };
+        reader.readAsText(file);
+      });
+    }
+
+    document.getElementById('layer-file-input').addEventListener('change', (e) => {
+      handleFiles(e.target.files);
+      e.target.value = ''; // reset so same file can be reloaded
+    });
+
+    // Window Drag & Drop Handlers (drop anywhere on map or sidebar)
+    const overlay = document.getElementById('map-drop-overlay');
+
+    window.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      overlay.style.display = 'flex';
+    });
+
+    window.addEventListener('dragleave', (e) => {
+      if (e.relatedTarget === null) {
+        overlay.style.display = 'none';
+      }
+    });
+
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      overlay.style.display = 'none';
+      if (e.dataTransfer && e.dataTransfer.files) {
+        handleFiles(e.dataTransfer.files);
+      }
+    });
+
+    // Feature Search
+    document.getElementById('feature-search').addEventListener('input', (e) => {
+      const q = e.target.value.trim().toUpperCase();
+      if (!userLayers.length) return;
+
+      userLayers.forEach(lyr => {
+        lyr.subLayerIds.forEach(subId => {
+          if (!map.getLayer(subId)) return;
+          if (!q) {
+            map.setFilter(subId, null);
+          } else {
+            // Filter features that match Address, Name, APN, or description
+            map.setFilter(subId, [
+              'any',
+              ['>=', ['index-of', q, ['upcase', ['to-string', ['get', 'Address']]]], 0],
+              ['>=', ['index-of', q, ['upcase', ['to-string', ['get', 'STREETNAME']]]], 0],
+              ['>=', ['index-of', q, ['upcase', ['to-string', ['get', 'RoadName']]]], 0],
+              ['>=', ['index-of', q, ['upcase', ['to-string', ['get', 'name']]]], 0],
+              ['>=', ['index-of', q, ['upcase', ['to-string', ['get', 'NAME']]]], 0],
+              ['>=', ['index-of', q, ['upcase', ['to-string', ['get', 'TractName']]]], 0],
+              ['>=', ['index-of', q, ['upcase', ['to-string', ['get', 'GEOID']]]], 0],
+              ['>=', ['index-of', q, ['upcase', ['to-string', ['get', 'IncomeCategory']]]], 0],
+              ['>=', ['index-of', q, ['upcase', ['to-string', ['get', 'APN']]]], 0],
+              ['>=', ['index-of', q, ['upcase', ['to-string', ['get', 'STNAME']]]], 0]
+            ]);
+          }
+        });
+      });
+    });
+
+    // Start fetching local datasets immediately in parallel upon script evaluation
+    const tractsPromise = fetch('./santa_cruz_census_tracts_income.geojson').then(r => r.ok ? r.json() : null).catch(() => null);
+    const addressesPromise = fetch('./santa_cruz_addresses.geojson').then(r => r.ok ? r.json() : null).catch(() => null);
+    const roadsPromise = fetch('./santa_cruz_roads.geojson').then(r => r.ok ? r.json() : null).catch(() => null);
+
+    // On Load: Automatically attempt to load local datasets in parallel if served via HTTP
+    map.on('load', () => {
+      isMapReady = true;
+      renderLayersList();
+
+      if (pendingLayers.length) {
+        pendingLayers.forEach(([n, d]) => addGeoJsonLayer(n, d));
+        pendingLayers = [];
+      }
+      
+      Promise.all([tractsPromise, addressesPromise, roadsPromise]).then(([tractsData, addressesData, roadsData]) => {
+        if (tractsData) {
+          addGeoJsonLayer('Census Tracts (Median Income)', tractsData);
+        }
+        if (addressesData) {
+          addGeoJsonLayer('Santa Cruz Addresses', addressesData);
+        }
+        if (roadsData) {
+          addGeoJsonLayer('Santa Cruz Roads', roadsData);
+        }
+      });
+    });
+  </script>
+</body>
+</html>

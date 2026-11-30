@@ -1,0 +1,3904 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GPX &amp; Topographic Web Mapping Tool — USGS &amp; Esri Tiles</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body, html {
+      width: 100%;
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      overflow: hidden;
+      background: #0f172a;
+      color: #1e293b;
+    }
+
+    #app-container {
+      display: flex;
+      width: 100%;
+      height: 100%;
+      position: relative;
+    }
+
+    /* Left Sidebar */
+    #sidebar {
+      width: 370px;
+      min-width: 370px;
+      height: 100%;
+      background: #ffffff;
+      border-right: 1px solid #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      z-index: 20;
+      box-shadow: 2px 0 16px rgba(15, 23, 42, 0.08);
+      transition: margin-left 0.25s ease;
+    }
+    #sidebar.collapsed {
+      margin-left: -370px;
+    }
+
+    .sidebar-header {
+      padding: 14px 18px;
+      border-bottom: 1px solid #e2e8f0;
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .app-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: #f8fafc;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .app-subtitle {
+      font-size: 11.5px;
+      color: #94a3b8;
+      margin-top: 2px;
+    }
+
+    .sidebar-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 16px;
+    }
+
+    .section-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: #475569;
+      margin-bottom: 8px;
+      margin-top: 4px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .form-control {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 12.5px;
+      outline: none;
+      background: #ffffff;
+      color: #1e293b;
+      margin-bottom: 10px;
+      font-weight: 500;
+    }
+    .form-control:focus {
+      border-color: #0284c7;
+      box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.18);
+    }
+
+    /* GPX Upload Zone */
+    .upload-zone {
+      border: 2px dashed #0284c7;
+      border-radius: 10px;
+      padding: 14px 12px;
+      text-align: center;
+      background: linear-gradient(180deg, #f0f9ff 0%, #e0f2fe 100%);
+      cursor: pointer;
+      margin-bottom: 10px;
+      transition: all 0.2s ease;
+    }
+    .upload-zone:hover, .upload-zone.dragover {
+      border-color: #0369a1;
+      background: #bae6fd;
+      transform: translateY(-1px);
+    }
+    .upload-btn-primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #0284c7;
+      color: #ffffff;
+      font-size: 13px;
+      font-weight: 700;
+      padding: 7px 14px;
+      border-radius: 7px;
+      margin-bottom: 5px;
+      box-shadow: 0 2px 6px rgba(2, 132, 199, 0.3);
+    }
+    .upload-hint {
+      font-size: 11px;
+      color: #475569;
+      margin-top: 2px;
+    }
+    #layer-file-input { display: none; }
+
+    /* Quick Sample GPX Bar */
+    .preset-gpx-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-bottom: 16px;
+    }
+    .preset-chip {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 6px;
+      background: #f1f5f9;
+      color: #334155;
+      border: 1px solid #cbd5e1;
+      cursor: pointer;
+      transition: all 0.15s;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .preset-chip:hover {
+      background: #e0f2fe;
+      color: #0369a1;
+      border-color: #7dd3fc;
+    }
+
+    /* Basemap Category Tabs & Grid */
+    .tile-filter-tabs {
+      display: flex;
+      gap: 4px;
+      margin-bottom: 8px;
+      background: #f1f5f9;
+      padding: 3px;
+      border-radius: 8px;
+    }
+    .tile-tab {
+      flex: 1;
+      text-align: center;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 5px 4px;
+      border-radius: 6px;
+      cursor: pointer;
+      color: #64748b;
+      border: none;
+      background: transparent;
+      transition: all 0.15s;
+    }
+    .tile-tab.active {
+      background: #ffffff;
+      color: #0284c7;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+    }
+
+    .basemap-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 10px;
+      max-height: 215px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .basemap-card {
+      border: 1.5px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 7px 9px;
+      cursor: pointer;
+      background: #f8fafc;
+      transition: all 0.15s;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .basemap-card:hover {
+      border-color: #94a3b8;
+      background: #ffffff;
+    }
+    .basemap-card.active {
+      border-color: #0284c7;
+      background: #f0f9ff;
+      box-shadow: 0 0 0 2px rgba(2, 132, 199, 0.15);
+    }
+    .bm-provider {
+      font-size: 9.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      display: inline-block;
+    }
+    .bm-provider.usgs { color: #059669; }
+    .bm-provider.esri { color: #0284c7; }
+    .bm-name {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #0f172a;
+      line-height: 1.2;
+    }
+    .bm-desc {
+      font-size: 10px;
+      color: #64748b;
+      line-height: 1.2;
+    }
+
+    /* Overlay Checkboxes */
+    .overlay-toggles {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 16px;
+      padding: 8px 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      font-size: 11.5px;
+      color: #334155;
+      font-weight: 500;
+    }
+    .overlay-toggles label {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      flex: 1;
+    }
+    .overlay-toggles input {
+      accent-color: #0284c7;
+      cursor: pointer;
+    }
+
+    /* Layers List */
+    #layers-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .layer-card {
+      background: #ffffff;
+      border: 1.5px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 10px 12px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+      transition: all 0.15s;
+    }
+    .layer-card.active-gpx {
+      border-color: #0284c7;
+      background: #f8fdff;
+      box-shadow: 0 2px 10px rgba(2, 132, 199, 0.12);
+    }
+    .layer-header {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      margin-bottom: 6px;
+    }
+    .layer-visibility-cb {
+      width: 15px;
+      height: 15px;
+      cursor: pointer;
+      accent-color: #0284c7;
+    }
+    .layer-title-text {
+      flex: 1;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #0f172a;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      cursor: pointer;
+    }
+    .layer-badge {
+      font-size: 10px;
+      background: #e0f2fe;
+      color: #0369a1;
+      padding: 2px 6px;
+      border-radius: 999px;
+      font-weight: 700;
+    }
+    .layer-tools {
+      display: flex;
+      align-items: center;
+      gap: 2px;
+    }
+    .btn-icon {
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      color: #64748b;
+      padding: 4px 5px;
+      border-radius: 5px;
+      font-size: 12px;
+      line-height: 1;
+      transition: background 0.15s, color 0.15s;
+    }
+    .btn-icon:hover { background: #f1f5f9; color: #0f172a; }
+    .btn-icon.btn-danger:hover { background: #fee2e2; color: #ef4444; }
+
+    .gpx-card-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      background: #f1f5f9;
+      padding: 6px 8px;
+      border-radius: 6px;
+      margin-bottom: 7px;
+      font-size: 10.5px;
+    }
+    .gpx-stat-item {
+      display: flex;
+      flex-direction: column;
+    }
+    .gpx-stat-lbl { color: #64748b; font-size: 9.5px; text-transform: uppercase; font-weight: 600; }
+    .gpx-stat-val { color: #0f172a; font-weight: 700; }
+
+    .layer-details {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      align-items: center;
+      gap: 8px;
+      padding-top: 6px;
+      border-top: 1px solid #f1f5f9;
+      font-size: 11px;
+      color: #64748b;
+    }
+    .color-input {
+      -webkit-appearance: none;
+      border: 1px solid #cbd5e1;
+      border-radius: 4px;
+      width: 22px;
+      height: 22px;
+      cursor: pointer;
+      background: none;
+      padding: 0;
+    }
+    .color-input::-webkit-color-swatch-wrapper { padding: 0; }
+    .color-input::-webkit-color-swatch { border: none; border-radius: 3px; }
+    .opacity-slider {
+      width: 100%;
+      height: 4px;
+      border-radius: 2px;
+      accent-color: #0284c7;
+      cursor: pointer;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 18px 12px;
+      color: #64748b;
+      font-size: 12px;
+      border: 1px dashed #cbd5e1;
+      border-radius: 8px;
+      background: #f8fafc;
+    }
+
+    /* Right Main Column (Map + Bottom Elevation/Time Bar) */
+    #main-column {
+      flex: 1;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      overflow: hidden;
+    }
+
+    #map-wrapper {
+      flex: 1;
+      width: 100%;
+      position: relative;
+      min-height: 200px;
+    }
+
+    #map {
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Floating Top Map Toolbar */
+    .map-top-bar {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      right: 54px;
+      z-index: 15;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+      flex-wrap: wrap;
+    }
+    .map-top-bar > * {
+      pointer-events: auto;
+    }
+
+    .map-pill-btn {
+      background: rgba(255, 255, 255, 0.95);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(15, 23, 42, 0.15);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #0f172a;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+      transition: all 0.15s;
+    }
+    .map-pill-btn:hover {
+      background: #ffffff;
+      border-color: #0284c7;
+      color: #0284c7;
+    }
+    .map-pill-btn.primary {
+      background: #0284c7;
+      color: #ffffff;
+      border-color: #0369a1;
+    }
+    .map-pill-btn.primary:hover {
+      background: #0369a1;
+      color: #ffffff;
+    }
+
+    .quick-tile-pills {
+      display: inline-flex;
+      background: rgba(15, 23, 42, 0.82);
+      backdrop-filter: blur(8px);
+      padding: 3px;
+      border-radius: 8px;
+      gap: 2px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+    }
+    .qt-pill {
+      border: none;
+      background: transparent;
+      color: #cbd5e1;
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 5px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .qt-pill:hover {
+      color: #ffffff;
+      background: rgba(255, 255, 255, 0.1);
+    }
+    .qt-pill.active {
+      background: #0284c7;
+      color: #ffffff;
+      font-weight: 700;
+    }
+
+    .coords-badge {
+      margin-left: auto;
+      background: rgba(15, 23, 42, 0.82);
+      backdrop-filter: blur(6px);
+      color: #f8fafc;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11.5px;
+      padding: 6px 10px;
+      border-radius: 7px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    }
+
+    /* Synchronized Moving Point Marker on GPX Map */
+    .gpx-hover-marker-wrap {
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      transform: translateY(-4px);
+    }
+    .gpx-hover-Readout-pill {
+      background: rgba(15, 23, 42, 0.92);
+      color: #ffffff;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+      white-space: nowrap;
+      margin-bottom: 5px;
+      border: 1px solid rgba(56, 189, 248, 0.6);
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .gpx-hover-Readout-pill .ele-txt { color: #38bdf8; }
+    .gpx-hover-Readout-pill .time-txt { color: #fde047; }
+    .gpx-hover-Readout-pill .dist-txt { color: #cbd5e1; font-weight: 600; }
+
+    .gpx-hover-dot-outer {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: rgba(2, 132, 199, 0.28);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      animation: gpxPulse 1.5s infinite ease-out;
+    }
+    .gpx-hover-dot-inner {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: #ef4444;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+    }
+    @keyframes gpxPulse {
+      0% { transform: scale(0.95); background: rgba(239, 68, 68, 0.45); }
+      70% { transform: scale(1.35); background: rgba(239, 68, 68, 0.1); }
+      100% { transform: scale(0.95); background: rgba(239, 68, 68, 0.45); }
+    }
+
+    /* Start / End Pin Badges */
+    .gpx-endpoint-pin {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 800;
+      color: #ffffff;
+      border: 2.5px solid #ffffff;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+      cursor: pointer;
+    }
+    .gpx-endpoint-pin.start { background: #10b981; }
+    .gpx-endpoint-pin.end { background: #ef4444; }
+
+    /* ============================================================================
+       BOTTOM ELEVATION & TIME BAR PANEL (Appears below the map when GPX is loaded)
+       ============================================================================ */
+    #elevation-time-panel {
+      height: 245px;
+      min-height: 175px;
+      max-height: 460px;
+      width: 100%;
+      background: #0f172a;
+      color: #f8fafc;
+      border-top: 2px solid #1e293b;
+      display: none;
+      flex-direction: column;
+      z-index: 25;
+      position: relative;
+      user-select: none;
+      box-shadow: 0 -6px 24px rgba(0, 0, 0, 0.25);
+    }
+    #elevation-time-panel.visible {
+      display: flex;
+    }
+
+    #panel-resize-bar {
+      height: 5px;
+      width: 100%;
+      background: #1e293b;
+      cursor: ns-resize;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background 0.15s;
+    }
+    #panel-resize-bar:hover {
+      background: #0284c7;
+    }
+    #panel-resize-bar::after {
+      content: "";
+      width: 36px;
+      height: 2px;
+      background: #64748b;
+      border-radius: 2px;
+    }
+
+    .et-header {
+      padding: 7px 14px;
+      background: #1e293b;
+      border-bottom: 1px solid #334155;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .et-title-group {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .et-track-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #38bdf8;
+    }
+    .et-track-select {
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 12px;
+      font-weight: 600;
+      outline: none;
+    }
+
+    /* Summary Telemetry Metrics in Header */
+    .et-metrics-bar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .et-metric {
+      display: flex;
+      align-items: baseline;
+      gap: 5px;
+      font-size: 12px;
+    }
+    .et-metric-label {
+      color: #94a3b8;
+      font-size: 10.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+    }
+    .et-metric-value {
+      color: #f8fafc;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .et-metric-value.accent-ele { color: #38bdf8; }
+    .et-metric-value.accent-gain { color: #34d399; }
+    .et-metric-value.accent-time { color: #fde047; }
+
+    /* Controls in Header */
+    .et-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .et-ctrl-group {
+      display: inline-flex;
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      padding: 2px;
+    }
+    .et-ctrl-btn {
+      background: transparent;
+      border: none;
+      color: #94a3b8;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 8px;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .et-ctrl-btn:hover { color: #f8fafc; }
+    .et-ctrl-btn.active {
+      background: #0284c7;
+      color: #ffffff;
+    }
+
+    .et-select-sm {
+      background: #0f172a;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      padding: 3px 7px;
+      font-size: 11px;
+      font-weight: 600;
+      outline: none;
+      cursor: pointer;
+    }
+
+    /* Interactive Canvas Container */
+    .et-canvas-container {
+      flex: 1;
+      width: 100%;
+      position: relative;
+      overflow: hidden;
+      cursor: crosshair;
+    }
+    #et-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* Floating Hover Readout Box inside Elevation/Time Bar */
+    #et-hover-tooltip {
+      position: absolute;
+      top: 8px;
+      left: 70px;
+      background: rgba(15, 23, 42, 0.94);
+      border: 1px solid #38bdf8;
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-size: 11.5px;
+      color: #f8fafc;
+      pointer-events: none;
+      display: none;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+      z-index: 30;
+      white-space: nowrap;
+      backdrop-filter: blur(6px);
+    }
+    .tt-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 2px;
+    }
+    .tt-row:last-child { margin-bottom: 0; }
+    .tt-ele { font-size: 13px; font-weight: 800; color: #38bdf8; }
+    .tt-time { font-size: 12.5px; font-weight: 700; color: #fde047; }
+    .tt-dist { font-size: 12px; font-weight: 700; color: #f8fafc; }
+    .tt-sub { font-size: 11px; color: #cbd5e1; }
+
+    /* Popup Styling */
+    .maplibregl-popup-content {
+      border-radius: 10px;
+      padding: 12px 14px;
+      font-size: 12px;
+      line-height: 1.45;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.18);
+      max-width: 320px;
+    }
+    .popup-header {
+      font-size: 13px;
+      font-weight: 700;
+      color: #0284c7;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 4px;
+      margin-bottom: 6px;
+    }
+    .popup-table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+    .popup-table td { padding: 2px 0; border-bottom: 1px solid #f8fafc; }
+    .popup-key { color: #64748b; font-weight: 500; width: 42%; }
+    .popup-val { color: #0f172a; font-weight: 600; }
+
+    /* Drag & Drop Fullscreen Overlay */
+    #map-drop-overlay {
+      position: absolute;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(2, 132, 199, 0.22);
+      border: 4px dashed #0284c7;
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .drop-message {
+      background: #ffffff;
+      padding: 18px 30px;
+      border-radius: 12px;
+      font-size: 16px;
+      font-weight: 700;
+      color: #0284c7;
+      box-shadow: 0 8px 30px rgba(0,0,0,0.25);
+    }
+
+    /* ============================================================================
+       GPX RANGE SELECTION & FLOATING EDIT ICON / CROP & DELETE MENU
+       ============================================================================ */
+    #et-selection-widget {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 40;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      pointer-events: auto;
+    }
+    #et-selection-widget.visible {
+      display: flex;
+    }
+
+    .et-selection-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(15, 23, 42, 0.96);
+      border: 1.5px solid #f59e0b;
+      border-radius: 999px;
+      padding: 4px 6px 4px 12px;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+      backdrop-filter: blur(8px);
+      white-space: nowrap;
+    }
+
+    .et-sel-summary {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #fef3c7;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .et-edit-icon-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+      color: #0f172a;
+      border: none;
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(245, 158, 11, 0.45);
+      transition: all 0.15s ease;
+    }
+    .et-edit-icon-btn:hover {
+      background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+      transform: translateY(-1px);
+      box-shadow: 0 4px 12px rgba(245, 158, 11, 0.6);
+    }
+
+    .et-sel-close-btn {
+      background: transparent;
+      border: none;
+      color: #94a3b8;
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      cursor: pointer;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.15s;
+    }
+    .et-sel-close-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+    }
+
+    /* Dropdown / Popover Menu when Edit Icon is clicked */
+    .et-edit-menu {
+      display: none;
+      background: rgba(15, 23, 42, 0.98);
+      border: 1px solid #475569;
+      border-radius: 10px;
+      padding: 6px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
+      flex-direction: row;
+      gap: 6px;
+      backdrop-filter: blur(10px);
+    }
+    .et-edit-menu.open {
+      display: flex;
+    }
+
+    .et-action-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 7px 12px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+    .et-action-btn.delete-action {
+      background: rgba(239, 68, 68, 0.18);
+      color: #fca5a5;
+      border-color: rgba(239, 68, 68, 0.45);
+    }
+    .et-action-btn.delete-action:hover {
+      background: #ef4444;
+      color: #ffffff;
+    }
+    .et-action-btn.crop-action {
+      background: rgba(14, 165, 233, 0.18);
+      color: #7dd3fc;
+      border-color: rgba(14, 165, 233, 0.45);
+    }
+    .et-action-btn.crop-action:hover {
+      background: #0284c7;
+      color: #ffffff;
+    }
+
+    /* Save Edited GPX File Prompt Modal */
+    #save-gpx-modal-backdrop {
+      position: fixed;
+      top: 0; left: 0; width: 100%; height: 100%;
+      background: rgba(15, 23, 42, 0.65);
+      backdrop-filter: blur(4px);
+      z-index: 200;
+      display: none;
+      align-items: center;
+      justify-content: center;
+    }
+    #save-gpx-modal-backdrop.open {
+      display: flex;
+    }
+    .save-gpx-modal {
+      background: #ffffff;
+      color: #0f172a;
+      width: 440px;
+      max-width: 92vw;
+      border-radius: 14px;
+      padding: 22px 24px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+      border: 1px solid #e2e8f0;
+    }
+    .save-modal-title {
+      font-size: 16px;
+      font-weight: 800;
+      color: #0f172a;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .save-modal-desc {
+      font-size: 12.5px;
+      color: #475569;
+      line-height: 1.45;
+      margin-bottom: 14px;
+      background: #f8fafc;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #e2e8f0;
+    }
+    .save-modal-label {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #334155;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      margin-bottom: 6px;
+      display: block;
+    }
+    .save-modal-input {
+      width: 100%;
+      padding: 9px 12px;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 8px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #0f172a;
+      margin-bottom: 16px;
+      outline: none;
+    }
+    .save-modal-input:focus {
+      border-color: #0284c7;
+      box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.18);
+    }
+    .save-modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    .btn-modal {
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: #334155;
+      transition: all 0.15s;
+    }
+    .btn-modal:hover { background: #e2e8f0; }
+    .btn-modal.primary {
+      background: #0284c7;
+      color: #ffffff;
+      border-color: #0369a1;
+    }
+    .btn-modal.primary:hover { background: #0369a1; }
+    .btn-modal.undo {
+      color: #dc2626;
+      border-color: #fecaca;
+      background: #fef2f2;
+      margin-right: auto;
+    }
+    .btn-modal.undo:hover { background: #fee2e2; }
+  </style>
+</head>
+<body>
+  <div id="app-container">
+    <!-- Left Sidebar -->
+    <div id="sidebar">
+      <div class="sidebar-header">
+        <div>
+          <div class="app-title">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            GPX &amp; Topo Web Mapper
+          </div>
+          <div class="app-subtitle">USGS National Map &amp; Esri ArcGIS Tile Suite</div>
+        </div>
+      </div>
+
+      <div class="sidebar-body">
+        <!-- 1. Open Local GPX File -->
+        <div class="section-title">
+          <span>Load Local .GPX / GeoJSON File</span>
+          <span style="color:#0284c7; font-size:10px;">GPX 1.0 / 1.1</span>
+        </div>
+        <div class="upload-zone" id="upload-zone" onclick="document.getElementById('layer-file-input').click()">
+          <div class="upload-btn-primary">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            Open Local .GPX File
+          </div>
+          <div class="upload-hint">Click to browse local .gpx file or drag &amp; drop anywhere</div>
+          <input type="file" id="layer-file-input" accept=".gpx,.geojson,.json,.xml" multiple />
+        </div>
+
+        <!-- Quick-load local GPX files in workspace -->
+        <div class="section-title" style="margin-top:8px;">
+          <span>Quick-Load Local GPX Files</span>
+        </div>
+        <div class="preset-gpx-row">
+          <button class="preset-chip" onclick="loadSampleOrLocalGpx('Afternoon_Oil_Change.gpx')" title="Load Afternoon_Oil_Change.gpx (Cycling Track with Elevation & Timestamps)">🚴 Afternoon Oil Change</button>
+          <button class="preset-chip" onclick="loadSampleOrLocalGpx('pacific-crest-wa-trackonly.gpx')" title="Load Pacific Crest Trail - Washington Segment">🥾 PCT Washington</button>
+          <button class="preset-chip" onclick="loadSampleOrLocalGpx('pacific-crest-or-trackonly.gpx')" title="Load Pacific Crest Trail - Oregon Segment">🌲 PCT Oregon</button>
+          <button class="preset-chip" onclick="loadSampleOrLocalGpx('pacific-crest-ca-trackonly.gpx')" title="Load Pacific Crest Trail - California Segment">⛰️ PCT California</button>
+          <button class="preset-chip" onclick="loadSampleOrLocalGpx('pacific-crest-ak-trackonly-2024.gpx')" title="Load Alaska 2024 Multi-Track GPX">🏔️ Alaska 2024</button>
+        </div>
+
+        <!-- 2. USGS and Esri Range of Map Tiles -->
+        <div class="section-title">
+          <span>USGS &amp; Esri Range of Map Tiles</span>
+          <span id="active-tile-badge" style="color:#059669; font-size:10px; font-weight:700;">17 Layers</span>
+        </div>
+
+        <select id="basemap-select" class="form-control" title="Select USGS or Esri Map Tile Layer">
+          <optgroup label="USGS The National Map (US Public Domain)">
+            <option value="usgs-topo" selected>USGS Topo Map (Contours &amp; Trails)</option>
+            <option value="usgs-imagery-topo">USGS Imagery + Topo Hybrid</option>
+            <option value="usgs-imagery">USGS Orthoimagery (Satellite)</option>
+            <option value="usgs-relief">USGS 3DEP Shaded Relief (Hillshade)</option>
+            <option value="usgs-hydro">USGS National Hydrography (NHD)</option>
+          </optgroup>
+          <optgroup label="Esri ArcGIS Topographic &amp; Terrain">
+            <option value="esri-topo">Esri World Topographic Map</option>
+            <option value="esri-usa-topo">Esri USA Topo Maps (Classic USGS Quads)</option>
+            <option value="esri-natgeo">Esri National Geographic World Map</option>
+            <option value="esri-terrain">Esri World Terrain Base</option>
+            <option value="esri-relief">Esri World Shaded Relief</option>
+            <option value="esri-physical">Esri World Physical Map</option>
+            <option value="esri-ocean">Esri World Ocean &amp; Coastal Basemap</option>
+          </optgroup>
+          <optgroup label="Esri ArcGIS Imagery, Streets &amp; Canvas">
+            <option value="esri-imagery">Esri World Imagery (Satellite)</option>
+            <option value="esri-hybrid">Esri World Imagery + Labels Hybrid</option>
+            <option value="esri-street">Esri World Street Map</option>
+            <option value="esri-light-gray">Esri Light Gray Canvas</option>
+            <option value="esri-dark-gray">Esri Dark Gray Canvas</option>
+          </optgroup>
+        </select>
+
+        <!-- Category Filter Tabs for Visual Tile Cards -->
+        <div class="tile-filter-tabs">
+          <button class="tile-tab active" onclick="filterBasemapCards('all', this)">All (17)</button>
+          <button class="tile-tab" onclick="filterBasemapCards('usgs', this)">USGS (5)</button>
+          <button class="tile-tab" onclick="filterBasemapCards('esri-topo', this)">Esri Topo (7)</button>
+          <button class="tile-tab" onclick="filterBasemapCards('esri-other', this)">Streets/Sat (5)</button>
+        </div>
+
+        <div class="basemap-grid" id="basemap-cards-grid">
+          <!-- Populated dynamically from BASEMAP_CATALOG -->
+        </div>
+
+        <!-- Reference Overlays -->
+        <div class="overlay-toggles">
+          <label title="Blend USGS/Esri 3D hillshade relief over the active basemap">
+            <input type="checkbox" id="toggle-hillshade-overlay" onchange="toggleHillshadeOverlay(this.checked)" />
+            <span>Hillshade Relief</span>
+          </label>
+          <label title="Overlay Esri transportation roads and place labels on top of imagery or terrain">
+            <input type="checkbox" id="toggle-labels-overlay" onchange="toggleLabelsOverlay(this.checked)" />
+            <span>Roads &amp; Labels</span>
+          </label>
+        </div>
+
+        <!-- 3. Loaded Tracks & Layers -->
+        <div class="section-title">
+          <span>Loaded GPX Tracks &amp; Layers</span>
+          <span id="layers-count-badge" style="color:#64748b; font-size:10px;">0 loaded</span>
+        </div>
+        <div id="layers-list"></div>
+      </div>
+    </div>
+
+    <!-- Right Main Column: Map + Elevation/Time Bar below Map -->
+    <div id="main-column">
+      <div id="map-wrapper">
+        <!-- Floating Top Toolbar on Map -->
+        <div class="map-top-bar">
+          <button class="map-pill-btn" onclick="toggleSidebar()" title="Toggle Sidebar">
+            ☰ Panel
+          </button>
+          <button class="map-pill-btn primary" onclick="document.getElementById('layer-file-input').click()" title="Open a local .gpx file from your computer">
+            📂 Open .GPX File
+          </button>
+          <div class="quick-tile-pills">
+            <button class="qt-pill active" data-bm="usgs-topo" onclick="selectBasemap('usgs-topo')">USGS Topo</button>
+            <button class="qt-pill" data-bm="usgs-imagery-topo" onclick="selectBasemap('usgs-imagery-topo')">USGS Hybrid</button>
+            <button class="qt-pill" data-bm="esri-usa-topo" onclick="selectBasemap('esri-usa-topo')">USA Quads</button>
+            <button class="qt-pill" data-bm="esri-topo" onclick="selectBasemap('esri-topo')">Esri Topo</button>
+            <button class="qt-pill" data-bm="esri-hybrid" onclick="selectBasemap('esri-hybrid')">Esri Sat+Labels</button>
+            <button class="qt-pill" data-bm="esri-street" onclick="selectBasemap('esri-street')">Esri Street</button>
+          </div>
+          <div class="coords-badge" id="cursor-coords">36.97410, -122.03080</div>
+        </div>
+
+        <div id="map"></div>
+      </div>
+
+      <!-- Elevation & Time Bar Below the Map (Shown automatically when a GPX file is loaded) -->
+      <div id="elevation-time-panel">
+        <div id="panel-resize-bar" title="Drag to resize Elevation & Time Bar"></div>
+
+        <div class="et-header">
+          <div class="et-title-group">
+            <span class="et-track-badge">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 17l6-6 4 4 8-8"/><path d="M17 7h4v4"/></svg>
+              <span id="et-track-name">GPX Track Profile</span>
+            </span>
+            <select id="et-segment-select" class="et-track-select" style="display:none;" onchange="onSelectTrackSegment(this.value)" title="Switch active GPX track or segment"></select>
+          </div>
+
+          <div class="et-metrics-bar">
+            <div class="et-metric">
+              <span class="et-metric-label">Dist</span>
+              <span class="et-metric-value" id="stat-distance">—</span>
+            </div>
+            <div class="et-metric">
+              <span class="et-metric-label">Elev Range</span>
+              <span class="et-metric-value accent-ele" id="stat-ele-range">—</span>
+            </div>
+            <div class="et-metric">
+              <span class="et-metric-label">Gain / Loss</span>
+              <span class="et-metric-value accent-gain" id="stat-ele-gain">—</span>
+            </div>
+            <div class="et-metric">
+              <span class="et-metric-label">Time</span>
+              <span class="et-metric-value accent-time" id="stat-duration">—</span>
+            </div>
+            <div class="et-metric">
+              <span class="et-metric-label">Avg Speed</span>
+              <span class="et-metric-value" id="stat-speed">—</span>
+            </div>
+          </div>
+
+          <div class="et-controls">
+            <label style="font-size:11px; color:#94a3b8; display:inline-flex; align-items:center; gap:4px;">
+              X-Axis:
+              <div class="et-ctrl-group">
+                <button class="et-ctrl-btn active" id="btn-xaxis-dist" onclick="setXAxisMode('distance')">Distance + Time</button>
+                <button class="et-ctrl-btn" id="btn-xaxis-time" onclick="setXAxisMode('time')">Linear Time</button>
+              </div>
+            </label>
+
+            <label style="font-size:11px; color:#94a3b8; display:inline-flex; align-items:center; gap:4px;">
+              Color:
+              <select id="et-color-mode" class="et-select-sm" onchange="setTrackColorMode(this.value)">
+                <option value="elevation" selected>By Elevation</option>
+                <option value="grade">By Grade / Slope %</option>
+                <option value="speed">By Speed</option>
+                <option value="solid">Solid Color</option>
+              </select>
+            </label>
+
+            <div class="et-ctrl-group">
+              <button class="et-ctrl-btn active" id="btn-unit-imperial" onclick="setUnitSystem('imperial')">ft / mi</button>
+              <button class="et-ctrl-btn" id="btn-unit-metric" onclick="setUnitSystem('metric')">m / km</button>
+            </div>
+
+            <button class="et-ctrl-btn" id="btn-undo-edit" onclick="undoLastGpxEdit()" style="display:none; background:rgba(239,68,68,0.2); color:#fca5a5; border:1px solid rgba(239,68,68,0.45); border-radius:6px;" title="Undo last Crop / Delete edit">↩️ Undo</button>
+            <button class="et-ctrl-btn" id="btn-save-gpx-bar" onclick="openSaveGpxModal('manual')" style="background:rgba(14,165,233,0.2); color:#7dd3fc; border:1px solid rgba(14,165,233,0.45); border-radius:6px;" title="Save current GPX track as a new .gpx file">💾 Save .GPX</button>
+            <span style="font-size:10.5px; color:#fbbf24; font-weight:600; margin-left:2px;">💡 Drag chart to select &amp; edit</span>
+          </div>
+        </div>
+
+        <div class="et-canvas-container" id="et-canvas-wrap">
+          <canvas id="et-canvas"></canvas>
+          <div id="et-hover-tooltip"></div>
+
+          <!-- Floating Selection Pill + Edit Icon + Crop/Delete Menu when user clicks & drags on Elevation/Time Bar -->
+          <div id="et-selection-widget">
+            <div class="et-selection-pill">
+              <span class="et-sel-summary" id="et-sel-summary-text">Selected: 0.00 mi</span>
+              <button class="et-edit-icon-btn" id="et-edit-icon-btn" onclick="toggleEditSelectionMenu(event)" title="Edit highlighted GPX section (Crop or Delete)">
+                <span style="font-size:13px;">✏️</span> Edit
+              </button>
+              <button class="et-sel-close-btn" onclick="clearGpxSelection(event)" title="Clear selection (Esc)">✕</button>
+            </div>
+            <div class="et-edit-menu" id="et-edit-menu">
+              <button class="et-action-btn crop-action" id="btn-crop-selection" onclick="applyGpxSelectionEdit('crop', event)" title="Keep only this highlighted section and remove the rest">
+                ✂️ Crop to Highlighted Section
+              </button>
+              <button class="et-action-btn delete-action" id="btn-delete-selection" onclick="applyGpxSelectionEdit('delete', event)" title="Delete this highlighted section from the GPX track">
+                🗑️ Delete Highlighted Section
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Prompt Modal to Save Edited GPX as a New File -->
+    <div id="save-gpx-modal-backdrop" onclick="if(event.target===this) closeSaveGpxModal()">
+      <div class="save-gpx-modal" role="dialog" aria-modal="true" aria-labelledby="save-modal-title-el">
+        <div class="save-modal-title" id="save-modal-title-el">
+          <span>💾</span> <span id="save-modal-heading">Save Edited GPX as New File</span>
+        </div>
+        <div class="save-modal-desc" id="save-gpx-desc">
+          Your GPX track has been updated. Enter a filename below to save the edited track as a new <strong>.gpx</strong> file.
+        </div>
+        <label class="save-modal-label" for="save-gpx-filename">New GPX Filename</label>
+        <input type="text" id="save-gpx-filename" class="save-modal-input" value="edited_track.gpx" spellcheck="false" onkeydown="if(event.key==='Enter') confirmSaveEditedGpx()">
+        <div class="save-modal-actions">
+          <button class="btn-modal undo" id="btn-modal-undo" onclick="undoLastGpxEdit(); closeSaveGpxModal();">↩️ Undo Edit</button>
+          <button class="btn-modal" onclick="closeSaveGpxModal()">Keep Editing</button>
+          <button class="btn-modal primary" id="btn-confirm-save-gpx" onclick="confirmSaveEditedGpx()">💾 Save New .GPX File</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="map-drop-overlay">
+      <div class="drop-message">Drop .GPX or .GeoJSON file anywhere to load on map</div>
+    </div>
+  </div>
+
+  <!-- Embedded fallback sample GPX (Afternoon Oil Change snippet + Santa Cruz Wilder Ranch Loop) so 1-click demo works even on file:// -->
+  <script>
+    // =========================================================================
+    // 1. USGS & ESRI RANGE OF MAP TILES CATALOG (17 Authoritative Basemaps)
+    // =========================================================================
+    const BASEMAP_CATALOG = [
+      // USGS The National Map Suite
+      {
+        id: 'usgs-topo',
+        provider: 'USGS',
+        category: 'usgs',
+        name: 'USGS Topo Map',
+        desc: 'Contours, trails, USFS & NPS',
+        tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}'],
+        maxzoom: 16,
+        attribution: 'USGS The National Map (US Public Domain)'
+      },
+      {
+        id: 'usgs-imagery-topo',
+        provider: 'USGS',
+        category: 'usgs',
+        name: 'USGS Imagery + Topo',
+        desc: 'Orthoimagery with contours',
+        tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryTopo/MapServer/tile/{z}/{y}/{x}'],
+        maxzoom: 16,
+        attribution: 'USGS The National Map (US Public Domain)'
+      },
+      {
+        id: 'usgs-imagery',
+        provider: 'USGS',
+        category: 'usgs',
+        name: 'USGS Imagery Only',
+        desc: 'High-res federal aerial',
+        tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}'],
+        maxzoom: 16,
+        attribution: 'USGS The National Map (US Public Domain)'
+      },
+      {
+        id: 'usgs-relief',
+        provider: 'USGS',
+        category: 'usgs',
+        name: 'USGS 3DEP Hillshade',
+        desc: '3D elevation shaded relief',
+        tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSShadedReliefOnly/MapServer/tile/{z}/{y}/{x}'],
+        maxzoom: 16,
+        attribution: 'USGS 3DEP The National Map'
+      },
+      {
+        id: 'usgs-hydro',
+        provider: 'USGS',
+        category: 'usgs',
+        name: 'USGS Hydrography',
+        desc: 'NHD rivers, streams & lakes',
+        tiles: ['https://basemap.nationalmap.gov/arcgis/rest/services/USGSHydroCached/MapServer/tile/{z}/{y}/{x}'],
+        maxzoom: 16,
+        attribution: 'USGS NHD The National Map'
+      },
+
+      // Esri Topographic & Terrain Suite
+      {
+        id: 'esri-topo',
+        provider: 'Esri',
+        category: 'esri-topo',
+        name: 'Esri World Topo',
+        desc: 'Detailed topo & shaded relief',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}'],
+        maxzoom: 19,
+        attribution: 'Tiles &copy; Esri &mdash; Esri, USGS, NOAA'
+      },
+      {
+        id: 'esri-usa-topo',
+        provider: 'Esri',
+        category: 'esri-topo',
+        name: 'Esri USA Topo Quads',
+        desc: 'Classic 1:24k USGS quad maps',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/USA_Topo_Maps/MapServer/tile/{z}/{y}/{x}'],
+        maxzoom: 15,
+        attribution: 'Tiles &copy; Esri &mdash; National Geographic, i-cubed'
+      },
+      {
+        id: 'esri-natgeo',
+        provider: 'Esri',
+        category: 'esri-topo',
+        name: 'Esri NatGeo World',
+        desc: 'National Geographic atlas',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/NatGeo_World_Map/MapServer/tile/{z}/{y}/{x}'],
+        maxzoom: 16,
+        attribution: 'Tiles &copy; Esri &mdash; National Geographic'
+      },
+      {
+        id: 'esri-terrain',
+        provider: 'Esri',
+        category: 'esri-topo',
+        name: 'Esri World Terrain',
+        desc: 'Hypsometric terrain base',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Terrain_Base/MapServer/tile/{z}/{y}/{x}'],
+        maxzoom: 13,
+        attribution: 'Tiles &copy; Esri &mdash; USGS, NOAA'
+      },
+      {
+        id: 'esri-relief',
+        provider: 'Esri',
+        category: 'esri-topo',
+        name: 'Esri Shaded Relief',
+        desc: 'Global surface hillshade',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}'],
+        maxzoom: 13,
+        attribution: 'Tiles &copy; Esri'
+      },
+      {
+        id: 'esri-physical',
+        provider: 'Esri',
+        category: 'esri-topo',
+        name: 'Esri World Physical',
+        desc: 'Natural physical landscape',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Physical_Map/MapServer/tile/{z}/{y}/{x}'],
+        maxzoom: 8,
+        attribution: 'Tiles &copy; Esri &mdash; US National Park Service'
+      },
+      {
+        id: 'esri-ocean',
+        provider: 'Esri',
+        category: 'esri-topo',
+        name: 'Esri World Ocean',
+        desc: 'Bathymetry & coastal terrain',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Ocean/World_Ocean_Base/MapServer/tile/{z}/{y}/{x}'],
+        maxzoom: 16,
+        attribution: 'Tiles &copy; Esri &mdash; GEBCO, NOAA'
+      },
+
+      // Esri Imagery, Street & Canvas Suite
+      {
+        id: 'esri-imagery',
+        provider: 'Esri',
+        category: 'esri-other',
+        name: 'Esri World Imagery',
+        desc: 'High-res satellite & aerial',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+        maxzoom: 19,
+        attribution: 'Tiles &copy; Esri &mdash; Maxar, Earthstar Geographics, USDA'
+      },
+      {
+        id: 'esri-hybrid',
+        provider: 'Esri',
+        category: 'esri-other',
+        name: 'Esri Satellite Hybrid',
+        desc: 'Imagery + roads & place labels',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'],
+        maxzoom: 19,
+        isHybrid: true,
+        attribution: 'Tiles &copy; Esri &mdash; Maxar, TomTom'
+      },
+      {
+        id: 'esri-street',
+        provider: 'Esri',
+        category: 'esri-other',
+        name: 'Esri World Street',
+        desc: 'Clean street & highway map',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}'],
+        maxzoom: 19,
+        attribution: 'Tiles &copy; Esri &mdash; Esri, TomTom, USGS'
+      },
+      {
+        id: 'esri-light-gray',
+        provider: 'Esri',
+        category: 'esri-other',
+        name: 'Esri Light Gray',
+        desc: 'Neutral light data canvas',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}'],
+        maxzoom: 16,
+        attribution: 'Tiles &copy; Esri &mdash; HERE, Garmin'
+      },
+      {
+        id: 'esri-dark-gray',
+        provider: 'Esri',
+        category: 'esri-other',
+        name: 'Esri Dark Gray',
+        desc: 'High-contrast dark canvas',
+        tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'],
+        maxzoom: 16,
+        attribution: 'Tiles &copy; Esri &mdash; HERE, Garmin'
+      }
+    ];
+
+    const PALETTE = [
+      '#ef4444', '#0284c7', '#10b981', '#f59e0b',
+      '#8b5cf6', '#ec4899', '#06b6d4', '#84cc16', '#f97316'
+    ];
+    let nextColorIdx = 0;
+
+    // Build MapLibre sources and layers from BASEMAP_CATALOG
+    const initialSources = {};
+    const initialLayers = [];
+
+    BASEMAP_CATALOG.forEach((bm, idx) => {
+      if (!bm.isHybrid) {
+        initialSources[bm.id] = {
+          type: 'raster',
+          tiles: bm.tiles,
+          tileSize: 256,
+          maxzoom: bm.maxzoom,
+          attribution: bm.attribution
+        };
+        initialLayers.push({
+          id: bm.id,
+          type: 'raster',
+          source: bm.id,
+          layout: { visibility: idx === 0 ? 'visible' : 'none' }
+        });
+      }
+    });
+
+    // Add Reference Overlay Sources (Hillshade, Transportation, Boundaries/Labels)
+    initialSources['overlay-hillshade-src'] = {
+      type: 'raster',
+      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Elevation/World_Hillshade/MapServer/tile/{z}/{y}/{x}'],
+      tileSize: 256,
+      maxzoom: 16,
+      attribution: 'Esri, USGS'
+    };
+    initialSources['overlay-transport-src'] = {
+      type: 'raster',
+      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}'],
+      tileSize: 256,
+      maxzoom: 19
+    };
+    initialSources['overlay-labels-src'] = {
+      type: 'raster',
+      tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}'],
+      tileSize: 256,
+      maxzoom: 19
+    };
+
+    initialLayers.push({
+      id: 'overlay-hillshade-lyr',
+      type: 'raster',
+      source: 'overlay-hillshade-src',
+      layout: { visibility: 'none' },
+      paint: { 'raster-opacity': 0.38 }
+    });
+    initialLayers.push({
+      id: 'overlay-transport-lyr',
+      type: 'raster',
+      source: 'overlay-transport-src',
+      layout: { visibility: 'none' },
+      paint: { 'raster-opacity': 0.9 }
+    });
+    initialLayers.push({
+      id: 'overlay-labels-lyr',
+      type: 'raster',
+      source: 'overlay-labels-src',
+      layout: { visibility: 'none' },
+      paint: { 'raster-opacity': 0.95 }
+    });
+
+    // Initialize MapLibre GL Map
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: {
+        version: 8,
+        sources: initialSources,
+        layers: initialLayers
+      },
+      center: [-121.8875, 37.3050],
+      zoom: 12,
+      maxZoom: 21
+    });
+
+    map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+    map.addControl(new maplibregl.ScaleControl({ maxWidth: 140, unit: 'imperial' }), 'bottom-right');
+
+    // Live cursor coordinates on map
+    map.on('mousemove', (e) => {
+      document.getElementById('cursor-coords').textContent =
+        `${e.lngLat.lat.toFixed(5)}, ${e.lngLat.lng.toFixed(5)}`;
+    });
+
+    // =========================================================================
+    // 2. BASEMAP SWITCHING & UI CARDS
+    // =========================================================================
+    let activeBasemapId = 'usgs-topo';
+    let currentCardFilter = 'all';
+
+    function renderBasemapCards() {
+      const grid = document.getElementById('basemap-cards-grid');
+      grid.innerHTML = '';
+      BASEMAP_CATALOG.forEach(bm => {
+        if (currentCardFilter !== 'all' && bm.category !== currentCardFilter) return;
+        const card = document.createElement('div');
+        card.className = 'basemap-card' + (bm.id === activeBasemapId ? ' active' : '');
+        card.onclick = () => selectBasemap(bm.id);
+        card.innerHTML = `
+          <span class="bm-provider ${bm.provider.toLowerCase()}">${bm.provider}</span>
+          <div class="bm-name">${bm.name}</div>
+          <div class="bm-desc">${bm.desc}</div>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    function filterBasemapCards(category, btnEl) {
+      currentCardFilter = category;
+      document.querySelectorAll('.tile-tab').forEach(b => b.classList.remove('active'));
+      if (btnEl) btnEl.classList.add('active');
+      renderBasemapCards();
+    }
+
+    function selectBasemap(bmId) {
+      activeBasemapId = bmId;
+      document.getElementById('basemap-select').value = bmId;
+
+      const isHybrid = (bmId === 'esri-hybrid');
+      const targetRasterId = isHybrid ? 'esri-imagery' : bmId;
+
+      BASEMAP_CATALOG.forEach(bm => {
+        if (!bm.isHybrid && map.getLayer(bm.id)) {
+          map.setLayoutProperty(bm.id, 'visibility', bm.id === targetRasterId ? 'visible' : 'none');
+        }
+      });
+
+      // Automatically show transport + labels when Esri Hybrid is chosen, or respect checkbox
+      const labelsCb = document.getElementById('toggle-labels-overlay');
+      const showLabels = isHybrid || (labelsCb && labelsCb.checked);
+      if (map.getLayer('overlay-transport-lyr')) {
+        map.setLayoutProperty('overlay-transport-lyr', 'visibility', showLabels ? 'visible' : 'none');
+      }
+      if (map.getLayer('overlay-labels-lyr')) {
+        map.setLayoutProperty('overlay-labels-lyr', 'visibility', showLabels ? 'visible' : 'none');
+      }
+
+      // Sync quick pills and cards
+      document.querySelectorAll('.qt-pill').forEach(p => {
+        p.classList.toggle('active', p.dataset.bm === bmId);
+      });
+      renderBasemapCards();
+    }
+
+    document.getElementById('basemap-select').addEventListener('change', (e) => {
+      selectBasemap(e.target.value);
+    });
+
+    function toggleHillshadeOverlay(enabled) {
+      if (map.getLayer('overlay-hillshade-lyr')) {
+        map.setLayoutProperty('overlay-hillshade-lyr', 'visibility', enabled ? 'visible' : 'none');
+      }
+    }
+
+    function toggleLabelsOverlay(enabled) {
+      const show = enabled || activeBasemapId === 'esri-hybrid';
+      if (map.getLayer('overlay-transport-lyr')) {
+        map.setLayoutProperty('overlay-transport-lyr', 'visibility', show ? 'visible' : 'none');
+      }
+      if (map.getLayer('overlay-labels-lyr')) {
+        map.setLayoutProperty('overlay-labels-lyr', 'visibility', show ? 'visible' : 'none');
+      }
+    }
+
+    function toggleSidebar() {
+      const sb = document.getElementById('sidebar');
+      sb.classList.toggle('collapsed');
+      setTimeout(() => {
+        map.resize();
+        drawElevationTimeChart();
+      }, 260);
+    }
+
+    renderBasemapCards();
+
+    // =========================================================================
+    // 3. GPX PARSER & GEOSPATIAL METRICS ENGINE
+    // =========================================================================
+    let userLayers = [];
+    let activeGpxLayerId = null;
+    let activeSegmentIndex = 0; // 0 = All segments combined, 1..N = specific track/segment
+    let xAxisMode = 'distance'; // 'distance' | 'time'
+    let trackColorMode = 'elevation'; // 'elevation' | 'grade' | 'speed' | 'solid'
+    let unitSystem = 'imperial'; // 'imperial' (ft, mi, mph) | 'metric' (m, km, km/h)
+    let isMapReady = false;
+    let hoverDomMarker = null;
+    let hoverMarkerEl = null;
+    let startEndMarkers = [];
+    let currentHoverPoint = null;
+
+    function uid() {
+      return 'lyr_' + Math.random().toString(36).substring(2, 9);
+    }
+
+    // Haversine distance in kilometers between two [lon, lat] or (lat1, lon1, lat2, lon2)
+    function haversineKm(lat1, lon1, lat2, lon2) {
+      const R = 6371.0088;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a =
+        Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+        Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+        Math.sin(dLon / 2) * Math.sin(dLon / 2);
+      return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    // Bearing in degrees (0 = North, 90 = East)
+    function computeBearing(lat1, lon1, lat2, lon2) {
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const y = Math.sin(dLon) * Math.cos(lat2 * Math.PI / 180);
+      const x = Math.cos(lat1 * Math.PI / 180) * Math.sin(lat2 * Math.PI / 180) -
+                Math.sin(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.cos(dLon);
+      return ((Math.atan2(y, x) * 180 / Math.PI) + 360) % 360;
+    }
+
+    /**
+     * Parses any GPX 1.0 / 1.1 XML string (<trk>, <trkseg>, <trkpt>, <rte>, <rtept>, <wpt>)
+     * Returns structured tracks, waypoints, GeoJSON, and precomputed profile arrays.
+     */
+    function parseGpxXml(xmlString, fallbackFileName) {
+      const parser = new DOMParser();
+      const xml = parser.parseFromString(xmlString, 'text/xml');
+      const parseErr = xml.querySelector('parsererror');
+      if (parseErr) {
+        throw new Error('Invalid GPX XML format.');
+      }
+
+      const tracks = [];
+      let gpxColor = null;
+
+      // Helper to extract child text by local tag name
+      function getTagText(parent, localName) {
+        if (!parent) return null;
+        const nodes = parent.getElementsByTagName(localName);
+        if (nodes && nodes.length > 0 && nodes[0].textContent) {
+          return nodes[0].textContent.trim();
+        }
+        return null;
+      }
+
+      // Extract <trk> elements
+      const trkNodes = Array.from(xml.getElementsByTagName('trk'));
+      trkNodes.forEach((trk, idx) => {
+        const tName = getTagText(trk, 'name') || `${fallbackFileName} (Track ${idx + 1})`;
+        const tType = getTagText(trk, 'type') || '';
+        const colorTxt = getTagText(trk, 'color');
+        if (colorTxt && /^[0-9A-Fa-f]{6}$/.test(colorTxt)) {
+          gpxColor = '#' + colorTxt;
+        }
+
+        const segNodes = Array.from(trk.getElementsByTagName('trkseg'));
+        const sourcesToRead = segNodes.length ? segNodes : [trk];
+
+        const rawPts = [];
+        sourcesToRead.forEach((seg, sIdx) => {
+          const ptNodes = Array.from(seg.getElementsByTagName('trkpt'));
+          ptNodes.forEach(pt => {
+            const lat = parseFloat(pt.getAttribute('lat'));
+            const lon = parseFloat(pt.getAttribute('lon'));
+            if (isNaN(lat) || isNaN(lon)) return;
+            const eleTxt = getTagText(pt, 'ele');
+            const timeTxt = getTagText(pt, 'time');
+            const hrTxt = getTagText(pt, 'hr');
+            const cadTxt = getTagText(pt, 'cad');
+            const ele = eleTxt !== null ? parseFloat(eleTxt) : null;
+            const timeMs = timeTxt ? Date.parse(timeTxt) : null;
+            rawPts.push({
+              lat,
+              lon,
+              ele: !isNaN(ele) ? ele : null,
+              timeMs: !isNaN(timeMs) ? timeMs : null,
+              timeStr: timeTxt,
+              hr: hrTxt ? parseFloat(hrTxt) : null,
+              cad: cadTxt ? parseFloat(cadTxt) : null,
+              segIdx: sIdx
+            });
+          });
+        });
+
+        if (rawPts.length > 0) {
+          tracks.push({ name: tName, type: tType, rawPoints: rawPts });
+        }
+      });
+
+      // Extract <rte> elements if present
+      const rteNodes = Array.from(xml.getElementsByTagName('rte'));
+      rteNodes.forEach((rte, idx) => {
+        const rName = getTagText(rte, 'name') || `${fallbackFileName} (Route ${idx + 1})`;
+        const colorTxt = getTagText(rte, 'color');
+        if (!gpxColor && colorTxt && /^[0-9A-Fa-f]{6}$/.test(colorTxt)) {
+          gpxColor = '#' + colorTxt;
+        }
+        const ptNodes = Array.from(rte.getElementsByTagName('rtept'));
+        const rawPts = [];
+        ptNodes.forEach(pt => {
+          const lat = parseFloat(pt.getAttribute('lat'));
+          const lon = parseFloat(pt.getAttribute('lon'));
+          if (isNaN(lat) || isNaN(lon)) return;
+          const eleTxt = getTagText(pt, 'ele');
+          const timeTxt = getTagText(pt, 'time');
+          const ele = eleTxt !== null ? parseFloat(eleTxt) : null;
+          const timeMs = timeTxt ? Date.parse(timeTxt) : null;
+          rawPts.push({
+            lat,
+            lon,
+            ele: !isNaN(ele) ? ele : null,
+            timeMs: !isNaN(timeMs) ? timeMs : null,
+            timeStr: timeTxt,
+            segIdx: 0
+          });
+        });
+        if (rawPts.length > 0) {
+          tracks.push({ name: rName, type: 'route', rawPoints: rawPts });
+        }
+      });
+
+      // Extract <wpt> waypoints
+      const wptNodes = Array.from(xml.getElementsByTagName('wpt'));
+      const waypoints = [];
+      wptNodes.forEach((wpt, idx) => {
+        const lat = parseFloat(wpt.getAttribute('lat'));
+        const lon = parseFloat(wpt.getAttribute('lon'));
+        if (isNaN(lat) || isNaN(lon)) return;
+        const name = getTagText(wpt, 'name') || `Waypoint ${idx + 1}`;
+        const desc = getTagText(wpt, 'desc') || getTagText(wpt, 'cmt') || '';
+        const eleTxt = getTagText(wpt, 'ele');
+        waypoints.push({
+          lat,
+          lon,
+          name,
+          desc,
+          ele: eleTxt ? parseFloat(eleTxt) : null
+        });
+      });
+
+      if (tracks.length === 0 && waypoints.length === 0) {
+        throw new Error('No GPX track points (<trkpt>), route points (<rtept>), or waypoints (<wpt>) found in file.');
+      }
+
+      // Build processed profile for each track and an overall combined profile
+      const processedSegments = tracks.map(t => buildProfileStats(t.name, t.type, t.rawPoints));
+
+      let combinedProfile = null;
+      if (processedSegments.length === 1) {
+        combinedProfile = processedSegments[0];
+      } else if (processedSegments.length > 1) {
+        const allRaw = [];
+        tracks.forEach((t, tIdx) => {
+          t.rawPoints.forEach(p => allRaw.push({ ...p, segIdx: tIdx }));
+        });
+        combinedProfile = buildProfileStats(`${fallbackFileName} (All ${processedSegments.length} Tracks)`, tracks[0].type, allRaw);
+      }
+
+      return {
+        fileName: fallbackFileName,
+        gpxColor,
+        waypoints,
+        segments: processedSegments,
+        combinedProfile
+      };
+    }
+
+    /**
+     * Computes cumulative distance, real or estimated time, elevation gain/loss, grade %, and speed
+     */
+    function buildProfileStats(name, activityType, rawPoints) {
+      // Deduplicate consecutive identical static points (e.g., GaiaGPS duplicate route points)
+      const pts = [];
+      for (let i = 0; i < rawPoints.length; i++) {
+        const p = rawPoints[i];
+        if (pts.length > 0) {
+          const prev = pts[pts.length - 1];
+          if (p.lat === prev.lat && p.lon === prev.lon && p.ele === prev.ele && p.timeMs === prev.timeMs) {
+            continue;
+          }
+        }
+        pts.push({ ...p });
+      }
+
+      let cumDistKm = 0;
+      let minEleM = Infinity;
+      let maxEleM = -Infinity;
+      let eleGainM = 0;
+      let eleLossM = 0;
+      let lastSignificantEle = null;
+
+      let firstValidTimeMs = null;
+      let lastValidTimeMs = null;
+      let hasElevation = false;
+
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        if (i > 0) {
+          const prev = pts[i - 1];
+          const dKm = haversineKm(prev.lat, prev.lon, p.lat, p.lon);
+          cumDistKm += dKm;
+          p.segDistKm = dKm;
+          p.bearing = dKm > 0.0001 ? computeBearing(prev.lat, prev.lon, p.lat, p.lon) : (prev.bearing || 0);
+        } else {
+          p.segDistKm = 0;
+          p.bearing = pts.length > 1 ? computeBearing(p.lat, p.lon, pts[1].lat, pts[1].lon) : 0;
+        }
+        p.distKm = cumDistKm;
+
+        if (p.ele !== null && !isNaN(p.ele)) {
+          hasElevation = true;
+          if (p.ele < minEleM) minEleM = p.ele;
+          if (p.ele > maxEleM) maxEleM = p.ele;
+          if (lastSignificantEle === null) {
+            lastSignificantEle = p.ele;
+          } else {
+            const diff = p.ele - lastSignificantEle;
+            if (Math.abs(diff) >= 1.2) {
+              if (diff > 0) eleGainM += diff;
+              else eleLossM += Math.abs(diff);
+              lastSignificantEle = p.ele;
+            }
+          }
+        }
+
+        if (p.timeMs !== null && !isNaN(p.timeMs)) {
+          if (firstValidTimeMs === null) firstValidTimeMs = p.timeMs;
+          lastValidTimeMs = p.timeMs;
+        }
+      }
+
+      if (!hasElevation) {
+        minEleM = 0;
+        maxEleM = 0;
+        pts.forEach(p => { p.ele = 0; });
+      } else {
+        // Fill any isolated null elevations
+        let lastE = minEleM;
+        pts.forEach(p => {
+          if (p.ele === null || isNaN(p.ele)) p.ele = lastE;
+          else lastE = p.ele;
+        });
+      }
+
+      // Check if track has real advancing timestamps
+      const hasRealTime = (firstValidTimeMs !== null && lastValidTimeMs !== null && (lastValidTimeMs - firstValidTimeMs) > 1000);
+      let totalTimeSec = 0;
+      let movingTimeSec = 0;
+
+      if (hasRealTime) {
+        totalTimeSec = (lastValidTimeMs - firstValidTimeMs) / 1000;
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i];
+          const tMs = p.timeMs !== null ? p.timeMs : (i > 0 ? pts[i - 1].timeMs : firstValidTimeMs);
+          p.timeMs = tMs;
+          p.elapsedSec = Math.max(0, (tMs - firstValidTimeMs) / 1000);
+          if (i > 0) {
+            const dt = (p.timeMs - pts[i - 1].timeMs) / 1000;
+            const dKm = p.segDistKm;
+            p.speedKmh = dt > 0 ? Math.min(110, (dKm / dt) * 3600) : pts[i - 1].speedKmh || 0;
+            if (dt > 0 && dt < 300 && (dKm / dt) * 3600 > 0.8) {
+              movingTimeSec += dt;
+            }
+          } else {
+            p.speedKmh = 0;
+          }
+        }
+      } else {
+        // Track-only GPX without varying timestamps: synthesize estimated elapsed time using Naismith's Rule
+        // Base pace: 5 km/h (hiking) or 20 km/h (cycling) + 1 min per 10m climb
+        const baseSpeedKmh = (activityType && activityType.toLowerCase().includes('cycl')) ? 20.0 : 5.0;
+        let cumSec = 0;
+        const syntheticStartMs = firstValidTimeMs || Date.UTC(2026, 6, 15, 15, 0, 0);
+        for (let i = 0; i < pts.length; i++) {
+          const p = pts[i];
+          if (i > 0) {
+            const dKm = p.segDistKm;
+            const dEle = Math.max(0, p.ele - pts[i - 1].ele);
+            const dt = (dKm / baseSpeedKmh) * 3600 + (dEle / 10) * 60;
+            cumSec += dt;
+            p.speedKmh = dt > 0 ? (dKm / dt) * 3600 : baseSpeedKmh;
+          } else {
+            p.speedKmh = baseSpeedKmh;
+          }
+          p.elapsedSec = cumSec;
+          p.timeMs = syntheticStartMs + cumSec * 1000;
+        }
+        totalTimeSec = cumSec;
+        movingTimeSec = cumSec;
+      }
+
+      // Compute smoothed grade (%) & smoothed speed
+      for (let i = 0; i < pts.length; i++) {
+        const i0 = Math.max(0, i - 3);
+        const i1 = Math.min(pts.length - 1, i + 3);
+        const distM = (pts[i1].distKm - pts[i0].distKm) * 1000;
+        const dEleM = pts[i1].ele - pts[i0].ele;
+        pts[i].gradePct = distM > 8 ? Math.max(-35, Math.min(35, (dEleM / distM) * 100)) : 0;
+      }
+
+      const avgSpeedKmh = totalTimeSec > 0 ? (cumDistKm / ( (movingTimeSec || totalTimeSec) / 3600 )) : 0;
+
+      return {
+        name,
+        activityType,
+        points: pts,
+        totalDistKm: cumDistKm,
+        minEleM,
+        maxEleM,
+        eleGainM,
+        eleLossM,
+        hasRealTime,
+        totalTimeSec,
+        movingTimeSec: movingTimeSec || totalTimeSec,
+        startTimeMs: pts.length ? pts[0].timeMs : null,
+        endTimeMs: pts.length ? pts[pts.length - 1].timeMs : null,
+        avgSpeedKmh
+      };
+    }
+
+    // Build segmented GeoJSON FeatureCollection for gradient/slope/speed coloring on MapLibre
+    function buildTrackGeoJson(profile, waypoints) {
+      const pts = profile.points;
+      const features = [];
+
+      // Target ~400-800 colored line chunks for fast WebGL rendering with smooth color transitions
+      const step = Math.max(1, Math.floor(pts.length / 600));
+      const minE = profile.minEleM;
+      const maxE = Math.max(minE + 1, profile.maxEleM);
+
+      for (let i = 0; i < pts.length - 1; i += step) {
+        const endIdx = Math.min(pts.length - 1, i + step);
+        const coords = [];
+        for (let k = i; k <= endIdx; k++) {
+          coords.push([pts[k].lon, pts[k].lat]);
+        }
+        const midPt = pts[Math.floor((i + endIdx) / 2)];
+        const eleNorm = (midPt.ele - minE) / (maxE - minE);
+        features.push({
+          type: 'Feature',
+          properties: {
+            featureType: 'trackSegment',
+            ptIndex: i,
+            eleM: Math.round(midPt.ele),
+            distKm: Number(midPt.distKm.toFixed(2)),
+            gradePct: Number(midPt.gradePct.toFixed(1)),
+            speedKmh: Number(midPt.speedKmh.toFixed(1)),
+            eleColor: getElevationColor(eleNorm),
+            gradeColor: getGradeColor(midPt.gradePct),
+            speedColor: getSpeedColor(midPt.speedKmh, profile.avgSpeedKmh)
+          },
+          geometry: {
+            type: 'LineString',
+            coordinates: coords
+          }
+        });
+      }
+
+      // Add waypoints if present
+      if (waypoints && waypoints.length) {
+        waypoints.forEach(w => {
+          features.push({
+            type: 'Feature',
+            properties: {
+              featureType: 'waypoint',
+              name: w.name,
+              desc: w.desc,
+              eleM: w.ele
+            },
+            geometry: {
+              type: 'Point',
+              coordinates: [w.lon, w.lat]
+            }
+          });
+        });
+      }
+
+      return {
+        type: 'FeatureCollection',
+        features
+      };
+    }
+
+    function getElevationColor(t) {
+      // Smooth hypsometric spectrum: Sky Blue (low) -> Emerald -> Amber -> Orange -> Crimson (high)
+      const clamped = Math.max(0, Math.min(1, t));
+      if (clamped < 0.25) return interpolateHex('#0ea5e9', '#10b981', clamped / 0.25);
+      if (clamped < 0.5) return interpolateHex('#10b981', '#eab308', (clamped - 0.25) / 0.25);
+      if (clamped < 0.75) return interpolateHex('#eab308', '#f97316', (clamped - 0.5) / 0.25);
+      return interpolateHex('#f97316', '#ef4444', (clamped - 0.75) / 0.25);
+    }
+
+    function getGradeColor(gradePct) {
+      if (gradePct <= -8) return '#3b82f6';
+      if (gradePct <= -2) return '#06b6d4';
+      if (gradePct < 2) return '#10b981';
+      if (gradePct < 6) return '#eab308';
+      if (gradePct < 10) return '#f97316';
+      return '#ef4444';
+    }
+
+    function getSpeedColor(speedKmh, avgKmh) {
+      const ref = Math.max(5, avgKmh || 15);
+      const ratio = Math.max(0, Math.min(1, speedKmh / (ref * 1.6)));
+      return getElevationColor(ratio);
+    }
+
+    function interpolateHex(hex1, hex2, factor) {
+      const c1 = parseInt(hex1.slice(1), 16);
+      const c2 = parseInt(hex2.slice(1), 16);
+      const r = Math.round(((c1 >> 16) & 255) + factor * (((c2 >> 16) & 255) - ((c1 >> 16) & 255)));
+      const g = Math.round(((c1 >> 8) & 255) + factor * (((c2 >> 8) & 255) - ((c1 >> 8) & 255)));
+      const b = Math.round((c1 & 255) + factor * ((c2 & 255) - (c1 & 255)));
+      return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
+    }
+
+    // =========================================================================
+    // 4. ADD GPX LAYER TO MAP & INITIALIZE HOVER POINT TRACKER
+    // =========================================================================
+    function ensureHoverLayersExist() {
+      if (!map.getSource('gpx-progress-src')) {
+        map.addSource('gpx-progress-src', {
+          type: 'geojson',
+          data: { type: 'FeatureCollection', features: [] }
+        });
+        map.addLayer({
+          id: 'gpx-progress-line',
+          type: 'line',
+          source: 'gpx-progress-src',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: {
+            'line-color': '#38bdf8',
+            'line-width': 5,
+            'line-opacity': 0.85
+          }
+        });
+      }
+
+      if (!map.getSource('gpx-selection-src')) {
+        map.addSource('gpx-selection-src', {
+          type: 'geojson',
+          data: { type: 'FeatureCollection', features: [] }
+        });
+        map.addLayer({
+          id: 'gpx-selection-casing',
+          type: 'line',
+          source: 'gpx-selection-src',
+          filter: ['==', '$type', 'LineString'],
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: {
+            'line-color': '#ffffff',
+            'line-width': 10,
+            'line-opacity': 0.85
+          }
+        });
+        map.addLayer({
+          id: 'gpx-selection-line',
+          type: 'line',
+          source: 'gpx-selection-src',
+          filter: ['==', '$type', 'LineString'],
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: {
+            'line-color': '#f59e0b',
+            'line-width': 6,
+            'line-opacity': 0.98
+          }
+        });
+        map.addLayer({
+          id: 'gpx-selection-endpoints',
+          type: 'circle',
+          source: 'gpx-selection-src',
+          filter: ['==', '$type', 'Point'],
+          paint: {
+            'circle-radius': 6.5,
+            'circle-color': '#f59e0b',
+            'circle-stroke-width': 2.5,
+            'circle-stroke-color': '#0f172a'
+          }
+        });
+      }
+
+      if (!map.getSource('gpx-hover-point-src')) {
+        map.addSource('gpx-hover-point-src', {
+          type: 'geojson',
+          data: { type: 'FeatureCollection', features: [] }
+        });
+        map.addLayer({
+          id: 'gpx-hover-point-halo',
+          type: 'circle',
+          source: 'gpx-hover-point-src',
+          paint: {
+            'circle-radius': 12,
+            'circle-color': '#ef4444',
+            'circle-opacity': 0.32
+          }
+        });
+        map.addLayer({
+          id: 'gpx-hover-point-dot',
+          type: 'circle',
+          source: 'gpx-hover-point-src',
+          paint: {
+            'circle-radius': 7,
+            'circle-color': '#ef4444',
+            'circle-stroke-width': 2.5,
+            'circle-stroke-color': '#ffffff'
+          }
+        });
+      }
+
+      if (!hoverDomMarker) {
+        hoverMarkerEl = document.createElement('div');
+        hoverMarkerEl.className = 'gpx-hover-marker-wrap';
+        hoverMarkerEl.style.display = 'none';
+        hoverMarkerEl.innerHTML = `
+          <div class="gpx-hover-Readout-pill" id="map-hover-pill">
+            <span class="ele-txt" id="mh-ele">0 ft</span>
+            <span>•</span>
+            <span class="time-txt" id="mh-time">00:00</span>
+            <span>•</span>
+            <span class="dist-txt" id="mh-dist">0.0 mi</span>
+          </div>
+        `;
+        hoverDomMarker = new maplibregl.Marker({
+          element: hoverMarkerEl,
+          anchor: 'bottom',
+          offset: [0, -10]
+        }).setLngLat([0, 0]).addTo(map);
+      }
+    }
+
+    function addGpxLayer(name, gpxParsed) {
+      const layerId = uid();
+      const color = gpxParsed.gpxColor || PALETTE[nextColorIdx % PALETTE.length];
+      nextColorIdx++;
+
+      const activeProf = gpxParsed.combinedProfile;
+      const geojsonData = buildTrackGeoJson(activeProf, gpxParsed.waypoints);
+
+      const bounds = new maplibregl.LngLatBounds();
+      activeProf.points.forEach(p => bounds.extend([p.lon, p.lat]));
+
+      map.addSource(layerId, {
+        type: 'geojson',
+        data: geojsonData
+      });
+
+      const subLayerIds = [];
+
+      // 1. High-contrast white/dark casing underneath GPX track
+      const casingId = `${layerId}_casing`;
+      map.addLayer({
+        id: casingId,
+        type: 'line',
+        source: layerId,
+        filter: ['==', ['get', 'featureType'], 'trackSegment'],
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: {
+          'line-color': '#0f172a',
+          'line-width': ['interpolate', ['linear'], ['zoom'], 8, 5.5, 13, 7.5, 16, 10],
+          'line-opacity': 0.75
+        }
+      });
+      subLayerIds.push(casingId);
+
+      // 2. Main GPX Track Line
+      const lineId = `${layerId}_line`;
+      map.addLayer({
+        id: lineId,
+        type: 'line',
+        source: layerId,
+        filter: ['==', ['get', 'featureType'], 'trackSegment'],
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: {
+          'line-color': getTrackColorExpression(color),
+          'line-width': ['interpolate', ['linear'], ['zoom'], 8, 3.2, 13, 4.8, 16, 6.8],
+          'line-opacity': 0.96
+        }
+      });
+      subLayerIds.push(lineId);
+
+      // 3. Waypoints layer
+      const wptId = `${layerId}_wpt`;
+      map.addLayer({
+        id: wptId,
+        type: 'circle',
+        source: layerId,
+        filter: ['==', ['get', 'featureType'], 'waypoint'],
+        paint: {
+          'circle-radius': 6,
+          'circle-color': '#f59e0b',
+          'circle-stroke-width': 2,
+          'circle-stroke-color': '#ffffff'
+        }
+      });
+      subLayerIds.push(wptId);
+
+      // Interactive hover/click on GPX track on map -> syncs with Elevation/Time bar!
+      map.on('mousemove', lineId, (e) => {
+        map.getCanvas().style.cursor = 'pointer';
+        if (activeGpxLayerId === layerId && e.features && e.features.length) {
+          const ptIdx = e.features[0].properties.ptIndex || 0;
+          const prof = getActiveProfile();
+          if (prof && prof.points[ptIdx]) {
+            updateHoverPointFromData(prof.points[ptIdx], false);
+          }
+        }
+      });
+      map.on('mouseleave', lineId, () => {
+        map.getCanvas().style.cursor = '';
+      });
+      map.on('click', lineId, (e) => {
+        selectActiveGpxLayer(layerId);
+        if (e.features && e.features.length) {
+          const ptIdx = e.features[0].properties.ptIndex || 0;
+          const prof = getActiveProfile();
+          if (prof && prof.points[ptIdx]) {
+            updateHoverPointFromData(prof.points[ptIdx], false);
+          }
+        }
+      });
+
+      const layerObj = {
+        id: layerId,
+        isGpx: true,
+        name: name,
+        color: color,
+        opacity: 0.96,
+        visible: true,
+        count: activeProf.points.length,
+        subLayerIds,
+        bounds: !bounds.isEmpty() ? bounds : null,
+        gpxData: gpxParsed
+      };
+
+      userLayers.unshift(layerObj);
+      ensureHoverLayersExist();
+      restackMapLayers();
+
+      // Activate this GPX in the bottom Elevation & Time Bar
+      selectActiveGpxLayer(layerId, true);
+      renderLayersList();
+    }
+
+    function getTrackColorExpression(solidColor) {
+      if (trackColorMode === 'elevation') return ['get', 'eleColor'];
+      if (trackColorMode === 'grade') return ['get', 'gradeColor'];
+      if (trackColorMode === 'speed') return ['get', 'speedColor'];
+      return solidColor;
+    }
+
+    function setTrackColorMode(mode) {
+      trackColorMode = mode;
+      userLayers.forEach(lyr => {
+        if (lyr.isGpx) {
+          const lineId = `${lyr.id}_line`;
+          if (map.getLayer(lineId)) {
+            map.setPaintProperty(lineId, 'line-color', getTrackColorExpression(lyr.color));
+          }
+        }
+      });
+      drawElevationTimeChart();
+    }
+
+    // Also support GeoJSON files
+    function addGeoJsonLayer(name, geojsonData) {
+      if (!geojsonData || !geojsonData.features) return;
+      const layerId = uid();
+      const color = PALETTE[nextColorIdx % PALETTE.length];
+      nextColorIdx++;
+
+      const bounds = new maplibregl.LngLatBounds();
+      const geomTypes = new Set();
+      geojsonData.features.forEach(f => {
+        if (!f.geometry) return;
+        geomTypes.add(f.geometry.type);
+        expandBounds(bounds, f.geometry);
+      });
+
+      map.addSource(layerId, { type: 'geojson', data: geojsonData });
+      const subLayerIds = [];
+
+      if (geomTypes.has('Polygon') || geomTypes.has('MultiPolygon')) {
+        const fillId = `${layerId}_fill`;
+        map.addLayer({
+          id: fillId,
+          type: 'fill',
+          source: layerId,
+          paint: { 'fill-color': color, 'fill-opacity': 0.4 }
+        });
+        subLayerIds.push(fillId);
+      }
+      if (geomTypes.has('LineString') || geomTypes.has('MultiLineString')) {
+        const lineId = `${layerId}_line`;
+        map.addLayer({
+          id: lineId,
+          type: 'line',
+          source: layerId,
+          paint: { 'line-color': color, 'line-width': 3.5, 'line-opacity': 0.9 }
+        });
+        subLayerIds.push(lineId);
+      }
+      if (geomTypes.has('Point') || geomTypes.has('MultiPoint') || subLayerIds.length === 0) {
+        const circleId = `${layerId}_circle`;
+        map.addLayer({
+          id: circleId,
+          type: 'circle',
+          source: layerId,
+          paint: {
+            'circle-radius': 4.5,
+            'circle-color': color,
+            'circle-stroke-width': 1,
+            'circle-stroke-color': '#ffffff'
+          }
+        });
+        subLayerIds.push(circleId);
+      }
+
+      userLayers.unshift({
+        id: layerId,
+        isGpx: false,
+        name,
+        color,
+        opacity: 0.9,
+        visible: true,
+        count: geojsonData.features.length,
+        subLayerIds,
+        bounds: !bounds.isEmpty() ? bounds : null
+      });
+
+      restackMapLayers();
+      renderLayersList();
+      if (!bounds.isEmpty()) {
+        map.fitBounds(bounds, { padding: 50, maxZoom: 16 });
+      }
+    }
+
+    function expandBounds(bounds, geom) {
+      if (!geom || !geom.coordinates) return;
+      const c = geom.coordinates;
+      if (typeof c[0] === 'number') bounds.extend([c[0], c[1]]);
+      else c.forEach(sub => expandBounds(bounds, { coordinates: sub }));
+    }
+
+    function restackMapLayers() {
+      for (let i = userLayers.length - 1; i >= 0; i--) {
+        userLayers[i].subLayerIds.forEach(subId => {
+          if (map.getLayer(subId)) map.moveLayer(subId);
+        });
+      }
+      // Keep selection highlight, hover point, and progress line at the very top of the map stack
+      [
+        'gpx-progress-line',
+        'gpx-selection-casing',
+        'gpx-selection-line',
+        'gpx-selection-endpoints',
+        'gpx-hover-point-halo',
+        'gpx-hover-point-dot'
+      ].forEach(id => {
+        if (map.getLayer(id)) map.moveLayer(id);
+      });
+    }
+
+    // =========================================================================
+    // 5. ACTIVE GPX PROFILE & SYNCHRONIZED ELEVATION / TIME BAR
+    // =========================================================================
+    function getActiveGpxLayer() {
+      return userLayers.find(l => l.id === activeGpxLayerId && l.isGpx) ||
+             userLayers.find(l => l.isGpx) || null;
+    }
+
+    function getActiveProfile() {
+      const lyr = getActiveGpxLayer();
+      if (!lyr) return null;
+      if (activeSegmentIndex === 0 || lyr.gpxData.segments.length <= 1) {
+        return lyr.gpxData.combinedProfile;
+      }
+      return lyr.gpxData.segments[activeSegmentIndex - 1] || lyr.gpxData.combinedProfile;
+    }
+
+    function selectActiveGpxLayer(layerId, shouldFitBounds = false) {
+      activeGpxLayerId = layerId;
+      activeSegmentIndex = 0;
+      clearGpxSelection();
+
+      const lyr = getActiveGpxLayer();
+      const panel = document.getElementById('elevation-time-panel');
+
+      if (!lyr) {
+        panel.classList.remove('visible');
+        clearEndpointMarkers();
+        hideHoverPointOnMap();
+        map.resize();
+        return;
+      }
+
+      // Show Elevation & Time Bar below the map
+      const wasHidden = !panel.classList.contains('visible');
+      panel.classList.add('visible');
+      if (wasHidden) {
+        map.resize();
+      }
+
+      // Populate segment selector if multiple tracks exist inside the GPX file
+      const segSelect = document.getElementById('et-segment-select');
+      const segs = lyr.gpxData.segments;
+      if (segs.length > 1) {
+        segSelect.style.display = 'inline-block';
+        segSelect.innerHTML = `<option value="0">All ${segs.length} Tracks Combined</option>` +
+          segs.map((s, idx) => `<option value="${idx + 1}">${idx + 1}. ${s.name} (${formatDist(s.totalDistKm)})</option>`).join('');
+        segSelect.value = '0';
+      } else {
+        segSelect.style.display = 'none';
+      }
+
+      updateProfileSummaryUI();
+      renderStartEndMarkers();
+      drawElevationTimeChart();
+      renderLayersList();
+
+      // Place initial point at start of GPX track
+      const prof = getActiveProfile();
+      if (prof && prof.points.length > 0) {
+        updateHoverPointFromData(prof.points[0], false);
+      }
+
+      if (shouldFitBounds && lyr.bounds) {
+        setTimeout(() => {
+          map.resize();
+          map.fitBounds(lyr.bounds, { padding: { top: 65, bottom: 45, left: 45, right: 45 }, maxZoom: 16 });
+        }, 50);
+      }
+    }
+
+    function onSelectTrackSegment(val) {
+      activeSegmentIndex = parseInt(val, 10) || 0;
+      clearGpxSelection();
+      const prof = getActiveProfile();
+      updateProfileSummaryUI();
+      renderStartEndMarkers();
+      drawElevationTimeChart();
+      if (prof && prof.points.length) {
+        const b = new maplibregl.LngLatBounds();
+        prof.points.forEach(p => b.extend([p.lon, p.lat]));
+        map.fitBounds(b, { padding: 50, maxZoom: 16 });
+        updateHoverPointFromData(prof.points[0], false);
+      }
+    }
+
+    function clearEndpointMarkers() {
+      startEndMarkers.forEach(m => m.remove());
+      startEndMarkers = [];
+    }
+
+    function renderStartEndMarkers() {
+      clearEndpointMarkers();
+      const prof = getActiveProfile();
+      if (!prof || !prof.points.length) return;
+
+      const startPt = prof.points[0];
+      const endPt = prof.points[prof.points.length - 1];
+
+      const startEl = document.createElement('div');
+      startEl.className = 'gpx-endpoint-pin start';
+      startEl.textContent = 'S';
+      startEl.title = `Start: ${formatEle(startPt.ele)} • ${formatClockTime(startPt.timeMs, prof.hasRealTime)}`;
+
+      const endEl = document.createElement('div');
+      endEl.className = 'gpx-endpoint-pin end';
+      endEl.textContent = 'E';
+      endEl.title = `Finish: ${formatDist(endPt.distKm)} • ${formatEle(endPt.ele)}`;
+
+      const mStart = new maplibregl.Marker({ element: startEl })
+        .setLngLat([startPt.lon, startPt.lat])
+        .addTo(map);
+      const mEnd = new maplibregl.Marker({ element: endEl })
+        .setLngLat([endPt.lon, endPt.lat])
+        .addTo(map);
+
+      startEndMarkers.push(mStart, mEnd);
+    }
+
+    // Formatting Helpers
+    function formatDist(km) {
+      if (unitSystem === 'imperial') {
+        const mi = km * 0.621371;
+        return mi >= 100 ? `${mi.toFixed(1)} mi` : `${mi.toFixed(2)} mi`;
+      }
+      return km >= 100 ? `${km.toFixed(1)} km` : `${km.toFixed(2)} km`;
+    }
+
+    function formatEle(meters) {
+      if (unitSystem === 'imperial') {
+        return `${Math.round(meters * 3.28084).toLocaleString()} ft`;
+      }
+      return `${Math.round(meters).toLocaleString()} m`;
+    }
+
+    function formatSpeed(kmh) {
+      if (unitSystem === 'imperial') {
+        return `${(kmh * 0.621371).toFixed(1)} mph`;
+      }
+      return `${kmh.toFixed(1)} km/h`;
+    }
+
+    function formatDuration(sec) {
+      if (!sec || sec <= 0) return '00:00';
+      const totalSeconds = Math.round(sec);
+      const hrs = Math.floor(totalSeconds / 3600);
+      const mins = Math.floor((totalSeconds % 3600) / 60);
+      const secs = totalSeconds % 60;
+      if (hrs > 0) {
+        return `${hrs}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
+      }
+      return `${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
+    }
+
+    function formatElapsedShort(sec) {
+      const totalSeconds = Math.max(0, Math.round(sec || 0));
+      const hrs = Math.floor(totalSeconds / 3600);
+      const mins = Math.floor((totalSeconds % 3600) / 60);
+      const secs = totalSeconds % 60;
+      if (hrs > 0) {
+        return `+${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      }
+      return `+${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+
+    function formatClockTime(timeMs, hasRealTime) {
+      if (!timeMs) return '—';
+      if (!hasRealTime) return 'Est. Pace';
+      const d = new Date(timeMs);
+      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    }
+
+    function updateProfileSummaryUI() {
+      const prof = getActiveProfile();
+      if (!prof) return;
+      document.getElementById('et-track-name').textContent = prof.name;
+      document.getElementById('stat-distance').textContent = formatDist(prof.totalDistKm);
+      document.getElementById('stat-ele-range').textContent =
+        `${formatEle(prof.minEleM)} – ${formatEle(prof.maxEleM)}`;
+      document.getElementById('stat-ele-gain').textContent =
+        `↑ ${formatEle(prof.eleGainM)} / ↓ ${formatEle(prof.eleLossM)}`;
+      document.getElementById('stat-duration').textContent =
+        prof.hasRealTime
+          ? `${formatDuration(prof.totalTimeSec)}`
+          : `${formatDuration(prof.totalTimeSec)} (Est.)`;
+      document.getElementById('stat-speed').textContent = formatSpeed(prof.avgSpeedKmh);
+    }
+
+    function setXAxisMode(mode) {
+      xAxisMode = mode;
+      document.getElementById('btn-xaxis-dist').classList.toggle('active', mode === 'distance');
+      document.getElementById('btn-xaxis-time').classList.toggle('active', mode === 'time');
+      if (gpxSelection) {
+        updateGpxSelectionUI();
+      }
+      drawElevationTimeChart();
+    }
+
+    function setUnitSystem(sys) {
+      unitSystem = sys;
+      document.getElementById('btn-unit-imperial').classList.toggle('active', sys === 'imperial');
+      document.getElementById('btn-unit-metric').classList.toggle('active', sys === 'metric');
+      updateProfileSummaryUI();
+      renderLayersList();
+      if (gpxSelection) {
+        updateGpxSelectionUI();
+      }
+      drawElevationTimeChart();
+      if (currentHoverPoint) {
+        updateHoverPointFromData(currentHoverPoint, false);
+      }
+    }
+
+    // =========================================================================
+    // 6. HIGH-DPI INTERACTIVE ELEVATION & TIME BAR CANVAS + CLICK-DRAG GPX EDITOR
+    // =========================================================================
+    const etCanvas = document.getElementById('et-canvas');
+    const etTooltip = document.getElementById('et-hover-tooltip');
+
+    // Click-and-Drag Selection & GPX Editing State
+    let isDraggingSelection = false;
+    let dragStartClientX = 0;
+    let dragStartFrac = 0;
+    let gpxSelection = null; // { startFrac, endFrac, startIdx, endIdx, startPt, endPt }
+    let gpxUndoStack = [];   // Stack of previous snapshots for Undo
+
+    function getChartMargins(width, height) {
+      return {
+        top: 16,
+        right: 22,
+        bottom: 44, // Space for Distance Axis + Dedicated Time Bar Strip
+        left: 62
+      };
+    }
+
+    function drawElevationTimeChart() {
+      const prof = getActiveProfile();
+      if (!prof || !prof.points.length) return;
+
+      const rect = etCanvas.parentElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      etCanvas.width = Math.floor(rect.width * dpr);
+      etCanvas.height = Math.floor(rect.height * dpr);
+
+      const ctx = etCanvas.getContext('2d');
+      ctx.save();
+      ctx.scale(dpr, dpr);
+
+      const W = rect.width;
+      const H = rect.height;
+      const m = getChartMargins(W, H);
+      const plotW = Math.max(10, W - m.left - m.right);
+      const plotH = Math.max(10, H - m.top - m.bottom);
+
+      // Clear background
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, W, H);
+
+      const pts = prof.points;
+      const totalX = xAxisMode === 'time'
+        ? Math.max(1, prof.totalTimeSec)
+        : Math.max(0.001, prof.totalDistKm);
+
+      const minE = prof.minEleM;
+      const maxE = Math.max(minE + 5, prof.maxEleM);
+      const eleSpan = maxE - minE;
+      const yMin = minE >= 0 ? Math.max(0, minE - eleSpan * 0.05) : (minE - eleSpan * 0.05);
+      const yMax = maxE + eleSpan * 0.08;
+
+      function getX(pt) {
+        const val = xAxisMode === 'time' ? pt.elapsedSec : pt.distKm;
+        return m.left + (val / totalX) * plotW;
+      }
+      function getY(eleM) {
+        return m.top + plotH - ((eleM - yMin) / (yMax - yMin)) * plotH;
+      }
+
+      // 1. Horizontal Elevation Grid Lines & Left Axis Labels
+      const gridSteps = 4;
+      ctx.font = '600 10.5px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+
+      for (let i = 0; i <= gridSteps; i++) {
+        const frac = i / gridSteps;
+        const y = m.top + plotH - frac * plotH;
+        const eleValM = yMin + frac * (yMax - yMin);
+
+        ctx.strokeStyle = i === 0 ? '#334155' : 'rgba(51, 65, 85, 0.55)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(m.left, y);
+        ctx.lineTo(m.left + plotW, y);
+        ctx.stroke();
+
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillText(formatEle(eleValM), m.left - 8, y);
+      }
+
+      // Downsample points to pixel columns for ultra-fast rendering on 60,000+ point GPX files
+      const maxSamples = Math.min(pts.length, Math.ceil(plotW * 1.5));
+      const sampleStep = Math.max(1, Math.floor(pts.length / maxSamples));
+      const sampled = [];
+      for (let i = 0; i < pts.length; i += sampleStep) {
+        sampled.push(pts[i]);
+      }
+      if (sampled[sampled.length - 1] !== pts[pts.length - 1]) {
+        sampled.push(pts[pts.length - 1]);
+      }
+
+      // 2. Filled Area under Elevation Curve
+      const areaGrad = ctx.createLinearGradient(0, m.top, 0, m.top + plotH);
+      areaGrad.addColorStop(0, 'rgba(56, 189, 248, 0.50)');
+      areaGrad.addColorStop(0.65, 'rgba(14, 165, 233, 0.18)');
+      areaGrad.addColorStop(1, 'rgba(14, 165, 233, 0.02)');
+
+      ctx.beginPath();
+      ctx.moveTo(getX(sampled[0]), m.top + plotH);
+      sampled.forEach(p => {
+        ctx.lineTo(getX(p), getY(p.ele));
+      });
+      ctx.lineTo(getX(sampled[sampled.length - 1]), m.top + plotH);
+      ctx.closePath();
+      ctx.fillStyle = areaGrad;
+      ctx.fill();
+
+      // 3. Elevation Profile Top Stroke (colored by active color mode)
+      ctx.lineWidth = 2.2;
+      ctx.lineJoin = 'round';
+      if (trackColorMode === 'solid') {
+        const lyr = getActiveGpxLayer();
+        ctx.strokeStyle = lyr ? lyr.color : '#38bdf8';
+        ctx.beginPath();
+        sampled.forEach((p, idx) => {
+          const x = getX(p), y = getY(p.ele);
+          if (idx === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+      } else {
+        for (let i = 0; i < sampled.length - 1; i++) {
+          const p0 = sampled[i], p1 = sampled[i + 1];
+          const normE = (p0.ele - minE) / Math.max(1, maxE - minE);
+          ctx.strokeStyle = trackColorMode === 'grade'
+            ? getGradeColor(p0.gradePct)
+            : (trackColorMode === 'speed' ? getSpeedColor(p0.speedKmh, prof.avgSpeedKmh) : getElevationColor(normE));
+          ctx.beginPath();
+          ctx.moveTo(getX(p0), getY(p0.ele));
+          ctx.lineTo(getX(p1), getY(p1.ele));
+          ctx.stroke();
+        }
+      }
+
+      // 4. Dual Bottom Axis: Distance Ticks + Dedicated Time Bar Strip
+      const distAxisY = m.top + plotH + 13;
+      const timeBarTop = m.top + plotH + 22;
+      const timeBarH = 18;
+
+      // Time Bar Track Background
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(m.left, timeBarTop, plotW, timeBarH);
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(m.left, timeBarTop, plotW, timeBarH);
+
+      // Label on left of Time Bar & Distance Axis
+      ctx.font = '700 9.5px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText('DIST', m.left - 8, distAxisY);
+      ctx.fillStyle = '#fde047';
+      ctx.fillText(prof.hasRealTime ? '⏱ TIME' : '⏱ EST', m.left - 8, timeBarTop + timeBarH / 2 + 1);
+
+      // Draw ticks across X-axis showing BOTH Distance and Time at each tick!
+      const numTicks = Math.max(4, Math.min(7, Math.floor(plotW / 145)));
+      ctx.font = '600 10px -apple-system, BlinkMacSystemFont, sans-serif';
+
+      for (let i = 0; i <= numTicks; i++) {
+        const frac = i / numTicks;
+        const x = m.left + frac * plotW;
+        const ptAtTick = getPointAtFraction(prof, frac);
+
+        // Vertical tick mark
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+        ctx.beginPath();
+        ctx.moveTo(x, m.top);
+        ctx.lineTo(x, timeBarTop + timeBarH);
+        ctx.stroke();
+
+        ctx.textAlign = i === 0 ? 'left' : (i === numTicks ? 'right' : 'center');
+        const labelX = i === 0 ? x + 4 : (i === numTicks ? x - 4 : x);
+
+        // Distance label
+        ctx.fillStyle = '#cbd5e1';
+        ctx.fillText(formatDist(ptAtTick.distKm), labelX, distAxisY);
+
+        // Time Bar label (Clock time at start/end + elapsed time along bar)
+        ctx.fillStyle = '#fde047';
+        let compactTimeLbl;
+        if (prof.hasRealTime) {
+          const shortClock = new Date(ptAtTick.timeMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          if (i === 0) {
+            compactTimeLbl = `${shortClock} (Start)`;
+          } else if (i === numTicks) {
+            compactTimeLbl = `${shortClock} (${formatElapsedShort(ptAtTick.elapsedSec)})`;
+          } else {
+            compactTimeLbl = `${shortClock} (${formatElapsedShort(ptAtTick.elapsedSec)})`;
+          }
+        } else {
+          compactTimeLbl = formatElapsedShort(ptAtTick.elapsedSec);
+        }
+        ctx.fillText(compactTimeLbl, labelX, timeBarTop + timeBarH / 2 + 1);
+      }
+
+      // 5. Highlighted Click-and-Drag Range Selection on Elevation & Time Bar
+      if (gpxSelection) {
+        const sx0 = m.left + gpxSelection.startFrac * plotW;
+        const sx1 = m.left + gpxSelection.endFrac * plotW;
+        const selW = Math.max(2, sx1 - sx0);
+
+        // Subtle dim outside selected interval
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
+        if (sx0 > m.left) {
+          ctx.fillRect(m.left, m.top, sx0 - m.left, plotH);
+        }
+        if (sx1 < m.left + plotW) {
+          ctx.fillRect(sx1, m.top, (m.left + plotW) - sx1, plotH);
+        }
+
+        // Amber/Gold highlight band across Elevation Chart
+        const selGrad = ctx.createLinearGradient(0, m.top, 0, m.top + plotH);
+        selGrad.addColorStop(0, 'rgba(245, 158, 11, 0.34)');
+        selGrad.addColorStop(1, 'rgba(245, 158, 11, 0.14)');
+        ctx.fillStyle = selGrad;
+        ctx.fillRect(sx0, m.top, selW, plotH);
+
+        // Highlight band on the Time Bar strip
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.45)';
+        ctx.fillRect(sx0, timeBarTop, selW, timeBarH);
+
+        // Left & Right Boundary Lines + Grip Handles
+        [sx0, sx1].forEach(bx => {
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.moveTo(bx, m.top);
+          ctx.lineTo(bx, timeBarTop + timeBarH);
+          ctx.stroke();
+
+          // Handle pill grip
+          ctx.fillStyle = '#f59e0b';
+          ctx.beginPath();
+          ctx.roundRect ? ctx.roundRect(bx - 4, m.top + plotH / 2 - 12, 8, 24, 4) : ctx.fillRect(bx - 4, m.top + plotH / 2 - 12, 8, 24);
+          ctx.fill();
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        });
+
+        // Top & Bottom border of selection box
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.75)';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(sx0, m.top, selW, plotH);
+      }
+
+      // 6. If a hover point is active, draw the synchronized scrubber crosshair + highlight
+      if (currentHoverPoint) {
+        const hx = Math.max(m.left, Math.min(m.left + plotW, getX(currentHoverPoint)));
+        const hy = getY(currentHoverPoint.ele);
+
+        // Highlight progress fill on the Time Bar from start up to hovered point (if no range selection)
+        if (!gpxSelection) {
+          ctx.fillStyle = 'rgba(253, 224, 71, 0.22)';
+          ctx.fillRect(m.left, timeBarTop, Math.max(0, hx - m.left), timeBarH);
+        }
+
+        // Vertical crosshair line across Elevation Chart + Time Bar
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(hx, m.top);
+        ctx.lineTo(hx, timeBarTop + timeBarH);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        // Glowing dot on Elevation Curve
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.35)';
+        ctx.beginPath();
+        ctx.arc(hx, hy, 9, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#ef4444';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(hx, hy, 5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Playhead marker on Time Bar
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(hx, timeBarTop + timeBarH / 2, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    // Binary search + linear interpolation along GPX points for silky-smooth 60fps scrubbing
+    function getPointAtFraction(prof, frac) {
+      const pts = prof.points;
+      if (!pts.length) return null;
+      const clamped = Math.max(0, Math.min(1, frac));
+      if (clamped <= 0) return { ...pts[0], nearestIndex: 0 };
+      if (clamped >= 1) return { ...pts[pts.length - 1], nearestIndex: pts.length - 1 };
+
+      const targetVal = xAxisMode === 'time'
+        ? clamped * prof.totalTimeSec
+        : clamped * prof.totalDistKm;
+
+      let low = 0, high = pts.length - 1;
+      while (low < high) {
+        const mid = (low + high) >> 1;
+        const midVal = xAxisMode === 'time' ? pts[mid].elapsedSec : pts[mid].distKm;
+        if (midVal < targetVal) low = mid + 1;
+        else high = mid;
+      }
+
+      const i1 = low;
+      const i0 = Math.max(0, i1 - 1);
+      const p0 = pts[i0], p1 = pts[i1];
+      const v0 = xAxisMode === 'time' ? p0.elapsedSec : p0.distKm;
+      const v1 = xAxisMode === 'time' ? p1.elapsedSec : p1.distKm;
+      const t = (v1 > v0) ? (targetVal - v0) / (v1 - v0) : 0;
+
+      return {
+        lat: p0.lat + t * (p1.lat - p0.lat),
+        lon: p0.lon + t * (p1.lon - p0.lon),
+        ele: p0.ele + t * (p1.ele - p0.ele),
+        distKm: p0.distKm + t * (p1.distKm - p0.distKm),
+        elapsedSec: p0.elapsedSec + t * (p1.elapsedSec - p0.elapsedSec),
+        timeMs: p0.timeMs + t * (p1.timeMs - p0.timeMs),
+        gradePct: p0.gradePct + t * (p1.gradePct - p0.gradePct),
+        speedKmh: p0.speedKmh + t * (p1.speedKmh - p0.speedKmh),
+        bearing: p0.bearing,
+        nearestIndex: i1
+      };
+    }
+
+    function hideHoverPointOnMap() {
+      currentHoverPoint = null;
+      if (hoverMarkerEl) hoverMarkerEl.style.display = 'none';
+      if (map.getSource('gpx-hover-point-src')) {
+        map.getSource('gpx-hover-point-src').setData({ type: 'FeatureCollection', features: [] });
+      }
+      if (map.getSource('gpx-progress-src')) {
+        map.getSource('gpx-progress-src').setData({ type: 'FeatureCollection', features: [] });
+      }
+      etTooltip.style.display = 'none';
+    }
+
+    /**
+     * Moves the synchronized point on the GPX map and updates the Elevation/Time bar crosshair
+     */
+    function updateHoverPointFromData(pt, fromChartHover = true, chartPixelX = null) {
+      const prof = getActiveProfile();
+      if (!prof || !pt) return;
+
+      currentHoverPoint = pt;
+      ensureHoverLayersExist();
+
+      // 1. Move WebGL Point on Map
+      const pointGeoJson = {
+        type: 'FeatureCollection',
+        features: [{
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [pt.lon, pt.lat] }
+        }]
+      };
+      map.getSource('gpx-hover-point-src').setData(pointGeoJson);
+
+      // 2. Update Traversed Progress Line on Map up to Hovered Point (when not highlighting a drag selection)
+      const endIdx = pt.nearestIndex !== undefined ? pt.nearestIndex : 0;
+      if (!gpxSelection && endIdx > 0) {
+        const step = Math.max(1, Math.floor(endIdx / 250));
+        const coords = [];
+        for (let i = 0; i <= endIdx; i += step) {
+          coords.push([prof.points[i].lon, prof.points[i].lat]);
+        }
+        coords.push([pt.lon, pt.lat]);
+        map.getSource('gpx-progress-src').setData({
+          type: 'FeatureCollection',
+          features: [{
+            type: 'Feature',
+            geometry: { type: 'LineString', coordinates: coords }
+          }]
+        });
+      } else {
+        map.getSource('gpx-progress-src').setData({ type: 'FeatureCollection', features: [] });
+      }
+
+      // 3. Move DOM Marker + Live Telemetry Pill on Map
+      hoverMarkerEl.style.display = 'flex';
+      document.getElementById('mh-ele').textContent = formatEle(pt.ele);
+      document.getElementById('mh-time').textContent = prof.hasRealTime
+        ? `${formatClockTime(pt.timeMs, true)} (${formatElapsedShort(pt.elapsedSec)})`
+        : formatElapsedShort(pt.elapsedSec);
+      document.getElementById('mh-dist').textContent = formatDist(pt.distKm);
+      hoverDomMarker.setLngLat([pt.lon, pt.lat]);
+
+      // 4. Update Floating Tooltip inside Elevation/Time Bar (hide tooltip if Edit Selection widget is open)
+      if (gpxSelection || isDraggingSelection) {
+        etTooltip.style.display = 'none';
+      } else {
+        const rect = etCanvas.parentElement.getBoundingClientRect();
+        const m = getChartMargins(rect.width, rect.height);
+        const plotW = Math.max(10, rect.width - m.left - m.right);
+        const totalX = xAxisMode === 'time' ? Math.max(1, prof.totalTimeSec) : Math.max(0.001, prof.totalDistKm);
+        const val = xAxisMode === 'time' ? pt.elapsedSec : pt.distKm;
+        const px = chartPixelX !== null ? chartPixelX : (m.left + (val / totalX) * plotW);
+
+        const gradeSign = pt.gradePct > 0 ? '+' : '';
+        const timeDisplay = prof.hasRealTime
+          ? `⏱ ${formatClockTime(pt.timeMs, true)} (${formatElapsedShort(pt.elapsedSec)})`
+          : `⏱ ${formatElapsedShort(pt.elapsedSec)} Est.`;
+
+        etTooltip.style.display = 'block';
+        etTooltip.innerHTML = `
+          <div class="tt-row">
+            <span class="tt-ele">⛰️ ${formatEle(pt.ele)}</span>
+            <span class="tt-time">${timeDisplay}</span>
+            <span class="tt-dist">📏 ${formatDist(pt.distKm)}</span>
+          </div>
+          <div class="tt-row tt-sub">
+            <span>Slope: <strong>${gradeSign}${pt.gradePct.toFixed(1)}%</strong></span>
+            <span>Speed: <strong>${formatSpeed(pt.speedKmh)}</strong></span>
+            <span>Coords: ${pt.lat.toFixed(4)}, ${pt.lon.toFixed(4)}</span>
+          </div>
+        `;
+
+        const ttWidth = etTooltip.offsetWidth || 290;
+        let leftPos = px + 14;
+        if (leftPos + ttWidth > rect.width - 12) {
+          leftPos = Math.max(m.left + 4, px - ttWidth - 14);
+        }
+        etTooltip.style.left = `${leftPos}px`;
+      }
+
+      // 5. Redraw Elevation/Time Canvas Crosshair
+      drawElevationTimeChart();
+    }
+
+    // Helper to convert clientX on etCanvas into [0..1] fraction
+    function getCanvasFractionFromClientX(clientX) {
+      const rect = etCanvas.getBoundingClientRect();
+      const m = getChartMargins(rect.width, rect.height);
+      const plotW = Math.max(10, rect.width - m.left - m.right);
+      const relX = clientX - rect.left;
+      return {
+        frac: Math.max(0, Math.min(1, (relX - m.left) / plotW)),
+        clampedX: Math.max(m.left, Math.min(m.left + plotW, relX)),
+        rectWidth: rect.width,
+        m,
+        plotW
+      };
+    }
+
+    function setGpxSelectionFromFractions(f0, f1) {
+      const prof = getActiveProfile();
+      if (!prof || prof.points.length < 2) return;
+
+      const startFrac = Math.max(0, Math.min(1, Math.min(f0, f1)));
+      const endFrac = Math.max(0, Math.min(1, Math.max(f0, f1)));
+
+      const pStart = getPointAtFraction(prof, startFrac);
+      const pEnd = getPointAtFraction(prof, endFrac);
+      if (!pStart || !pEnd) return;
+
+      let startIdx = Math.max(0, Math.min(prof.points.length - 1, pStart.nearestIndex || 0));
+      let endIdx = Math.max(0, Math.min(prof.points.length - 1, pEnd.nearestIndex || 0));
+      if (endIdx < startIdx) {
+        const tmp = startIdx;
+        startIdx = endIdx;
+        endIdx = tmp;
+      }
+      if (endIdx === startIdx && endIdx < prof.points.length - 1) {
+        endIdx = startIdx + 1;
+      }
+
+      gpxSelection = {
+        startFrac,
+        endFrac,
+        startIdx,
+        endIdx,
+        startPt: prof.points[startIdx],
+        endPt: prof.points[endIdx]
+      };
+
+      updateGpxSelectionUI();
+      drawElevationTimeChart();
+    }
+
+    function updateGpxSelectionUI() {
+      const widget = document.getElementById('et-selection-widget');
+      const summaryEl = document.getElementById('et-sel-summary-text');
+      const prof = getActiveProfile();
+
+      if (!gpxSelection || !prof || !prof.points.length) {
+        widget.classList.remove('visible');
+        document.getElementById('et-edit-menu').classList.remove('open');
+        if (map.getSource('gpx-selection-src')) {
+          map.getSource('gpx-selection-src').setData({ type: 'FeatureCollection', features: [] });
+        }
+        return;
+      }
+
+      ensureHoverLayersExist();
+
+      const sPt = prof.points[gpxSelection.startIdx] || gpxSelection.startPt;
+      const ePt = prof.points[gpxSelection.endIdx] || gpxSelection.endPt;
+      const deltaKm = Math.max(0, ePt.distKm - sPt.distKm);
+      const deltaSec = Math.max(0, ePt.elapsedSec - sPt.elapsedSec);
+      const ptCount = (gpxSelection.endIdx - gpxSelection.startIdx + 1);
+
+      summaryEl.textContent = `${formatDist(sPt.distKm)} → ${formatDist(ePt.distKm)} (${formatDist(deltaKm)} • ${formatDuration(deltaSec)} • ${ptCount.toLocaleString()} pts)`;
+
+      // Position widget horizontally centered over the highlighted interval (clamped within canvas)
+      const rect = etCanvas.parentElement.getBoundingClientRect();
+      const m = getChartMargins(rect.width, rect.height);
+      const plotW = Math.max(10, rect.width - m.left - m.right);
+      const centerPx = m.left + ((gpxSelection.startFrac + gpxSelection.endFrac) / 2) * plotW;
+      const clampedPx = Math.max(190, Math.min(rect.width - 190, centerPx));
+      widget.style.left = `${clampedPx}px`;
+      widget.classList.add('visible');
+
+      // Highlight the selected section on the MapLibre map
+      const coords = [];
+      const rangeLen = Math.max(1, gpxSelection.endIdx - gpxSelection.startIdx);
+      const step = Math.max(1, Math.floor(rangeLen / 400));
+      for (let i = gpxSelection.startIdx; i <= gpxSelection.endIdx; i += step) {
+        coords.push([prof.points[i].lon, prof.points[i].lat]);
+      }
+      coords.push([ePt.lon, ePt.lat]);
+
+      map.getSource('gpx-selection-src').setData({
+        type: 'FeatureCollection',
+        features: [
+          {
+            type: 'Feature',
+            geometry: { type: 'LineString', coordinates: coords }
+          },
+          {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [sPt.lon, sPt.lat] }
+          },
+          {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [ePt.lon, ePt.lat] }
+          }
+        ]
+      });
+    }
+
+    function clearGpxSelection(evt) {
+      if (evt) evt.stopPropagation();
+      gpxSelection = null;
+      isDraggingSelection = false;
+      const widget = document.getElementById('et-selection-widget');
+      if (widget) widget.classList.remove('visible');
+      const menu = document.getElementById('et-edit-menu');
+      if (menu) menu.classList.remove('open');
+      if (map.getSource('gpx-selection-src')) {
+        map.getSource('gpx-selection-src').setData({ type: 'FeatureCollection', features: [] });
+      }
+      drawElevationTimeChart();
+    }
+
+    function toggleEditSelectionMenu(evt) {
+      if (evt) evt.stopPropagation();
+      const menu = document.getElementById('et-edit-menu');
+      if (menu) {
+        menu.classList.toggle('open');
+      }
+    }
+
+    // Mouse-over & Click-and-Drag Selection listeners on the Elevation / Time Bar Canvas
+    function handleCanvasScrub(clientX) {
+      const prof = getActiveProfile();
+      if (!prof || !prof.points.length) return;
+      const { frac, clampedX } = getCanvasFractionFromClientX(clientX);
+      const pt = getPointAtFraction(prof, frac);
+      if (pt) {
+        updateHoverPointFromData(pt, true, clampedX);
+      }
+    }
+
+    etCanvas.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return; // Left click only
+      const prof = getActiveProfile();
+      if (!prof || !prof.points.length) return;
+
+      const { frac } = getCanvasFractionFromClientX(e.clientX);
+      isDraggingSelection = true;
+      dragStartClientX = e.clientX;
+      dragStartFrac = frac;
+      document.getElementById('et-edit-menu').classList.remove('open');
+      handleCanvasScrub(e.clientX);
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (isDraggingSelection) {
+        const prof = getActiveProfile();
+        if (!prof || !prof.points.length) return;
+        const { frac, clampedX } = getCanvasFractionFromClientX(e.clientX);
+        if (Math.abs(e.clientX - dragStartClientX) >= 4) {
+          setGpxSelectionFromFractions(dragStartFrac, frac);
+        }
+        const pt = getPointAtFraction(prof, frac);
+        if (pt) {
+          updateHoverPointFromData(pt, true, clampedX);
+        }
+      }
+    });
+
+    etCanvas.addEventListener('mousemove', (e) => {
+      if (!isDraggingSelection) {
+        handleCanvasScrub(e.clientX);
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (!isDraggingSelection) return;
+      isDraggingSelection = false;
+      const movedPx = Math.abs(e.clientX - dragStartClientX);
+      if (movedPx < 4) {
+        // Simple click without dragging clears any active range selection
+        if (gpxSelection) {
+          clearGpxSelection();
+        }
+        handleCanvasScrub(e.clientX);
+      } else if (gpxSelection) {
+        // Finished dragging a range selection — ensure Edit Icon pill is visible
+        updateGpxSelectionUI();
+        drawElevationTimeChart();
+      }
+    });
+
+    // Touch support for mobile/tablet drag selection
+    etCanvas.addEventListener('touchstart', (e) => {
+      if (!e.touches || !e.touches.length) return;
+      const touch = e.touches[0];
+      const { frac } = getCanvasFractionFromClientX(touch.clientX);
+      isDraggingSelection = true;
+      dragStartClientX = touch.clientX;
+      dragStartFrac = frac;
+      handleCanvasScrub(touch.clientX);
+    }, { passive: true });
+
+    etCanvas.addEventListener('touchmove', (e) => {
+      if (e.touches && e.touches.length > 0) {
+        e.preventDefault();
+        const touch = e.touches[0];
+        const { frac } = getCanvasFractionFromClientX(touch.clientX);
+        if (Math.abs(touch.clientX - dragStartClientX) >= 5) {
+          setGpxSelectionFromFractions(dragStartFrac, frac);
+        }
+        handleCanvasScrub(touch.clientX);
+      }
+    }, { passive: false });
+
+    etCanvas.addEventListener('touchend', () => {
+      isDraggingSelection = false;
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (document.getElementById('save-gpx-modal-backdrop').classList.contains('open')) {
+          closeSaveGpxModal();
+        } else if (gpxSelection) {
+          clearGpxSelection();
+        }
+      }
+    });
+
+    // Expose programmatic helpers for testing mouse-over & drag selection
+    window.scrubElevationTimeBarAt = function(fraction) {
+      const prof = getActiveProfile();
+      if (!prof) return null;
+      const pt = getPointAtFraction(prof, fraction);
+      if (pt) {
+        updateHoverPointFromData(pt, true);
+      }
+      return pt;
+    };
+
+    window.selectElevationTimeRange = function(startFrac, endFrac) {
+      setGpxSelectionFromFractions(startFrac, endFrac);
+      return gpxSelection;
+    };
+
+    // =========================================================================
+    // 6B. GPX EDITING ENGINE: CROP / DELETE HIGHLIGHTED SECTION, UNDO & SAVE AS NEW GPX
+    // =========================================================================
+    function cloneRawPoint(p) {
+      return {
+        lat: p.lat,
+        lon: p.lon,
+        ele: p.ele,
+        timeMs: p.timeStr ? Date.parse(p.timeStr) : null,
+        timeStr: p.timeStr || null,
+        segIdx: p.segIdx || 0
+      };
+    }
+
+    function rebuildLayerFromEditedPoints(lyr, newRawPoints, editLabel) {
+      const baseName = lyr.gpxData.combinedProfile.name.replace(/\s*\((Cropped|Edited)\)\s*$/i, '');
+      const activityType = lyr.gpxData.combinedProfile.activityType || 'hiking';
+      const newProfile = buildProfileStats(`${baseName} (${editLabel})`, activityType, newRawPoints);
+
+      lyr.gpxData.segments = [newProfile];
+      lyr.gpxData.combinedProfile = newProfile;
+      activeSegmentIndex = 0;
+      document.getElementById('et-segment-select').style.display = 'none';
+
+      // Recompute GeoJSON & update MapLibre source
+      const newGeoJson = buildTrackGeoJson(newProfile, lyr.gpxData.waypoints);
+      lyr.geojson = newGeoJson;
+      if (map.getSource(lyr.id)) {
+        map.getSource(lyr.id).setData(newGeoJson);
+      }
+
+      // Recompute layer bounds
+      const b = new maplibregl.LngLatBounds();
+      newProfile.points.forEach(p => b.extend([p.lon, p.lat]));
+      lyr.bounds = b;
+      lyr.featureCount = newProfile.points.length;
+
+      // Refresh UI
+      clearGpxSelection();
+      updateProfileSummaryUI();
+      renderStartEndMarkers();
+      renderLayersList();
+      drawElevationTimeChart();
+      if (newProfile.points.length > 0) {
+        updateHoverPointFromData(newProfile.points[0], false);
+      }
+    }
+
+    function applyGpxSelectionEdit(mode, evt) {
+      if (evt) evt.stopPropagation();
+      const lyr = getActiveGpxLayer();
+      const prof = getActiveProfile();
+      if (!lyr || !prof || !gpxSelection) return;
+
+      const pts = prof.points;
+      const { startIdx, endIdx } = gpxSelection;
+      const selCount = endIdx - startIdx + 1;
+      const selDistKm = Math.max(0, pts[endIdx].distKm - pts[startIdx].distKm);
+
+      let remainingPts = [];
+      if (mode === 'crop') {
+        remainingPts = pts.slice(startIdx, endIdx + 1).map(cloneRawPoint);
+      } else if (mode === 'delete') {
+        remainingPts = pts.slice(0, startIdx).concat(pts.slice(endIdx + 1)).map(cloneRawPoint);
+      }
+
+      if (remainingPts.length < 2) {
+        alert('Cannot remove the entire GPX track — at least 2 track points must remain.');
+        return;
+      }
+
+      // Save snapshot to Undo stack before applying edit
+      gpxUndoStack.push({
+        layerId: lyr.id,
+        previousPoints: pts.map(cloneRawPoint),
+        previousName: prof.name
+      });
+      document.getElementById('btn-undo-edit').style.display = 'inline-flex';
+
+      const editLabel = mode === 'crop' ? 'Cropped' : 'Edited';
+      rebuildLayerFromEditedPoints(lyr, remainingPts, editLabel);
+
+      // Prompt user to save the edited GPX as a new file
+      openSaveGpxModal(mode, {
+        removedOrKeptPts: selCount,
+        removedOrKeptDistKm: selDistKm,
+        newTotalPts: remainingPts.length,
+        newTotalDistKm: lyr.gpxData.combinedProfile.totalDistKm
+      });
+    }
+
+    function undoLastGpxEdit() {
+      if (!gpxUndoStack.length) return;
+      const last = gpxUndoStack.pop();
+      const lyr = userLayers.find(l => l.id === last.layerId && l.isGpx) || getActiveGpxLayer();
+      if (!lyr) return;
+
+      const activityType = lyr.gpxData.combinedProfile.activityType || 'hiking';
+      const restoredProfile = buildProfileStats(last.previousName, activityType, last.previousPoints);
+      lyr.gpxData.segments = [restoredProfile];
+      lyr.gpxData.combinedProfile = restoredProfile;
+      activeSegmentIndex = 0;
+
+      const newGeoJson = buildTrackGeoJson(restoredProfile, lyr.gpxData.waypoints);
+      lyr.geojson = newGeoJson;
+      if (map.getSource(lyr.id)) {
+        map.getSource(lyr.id).setData(newGeoJson);
+      }
+
+      const b = new maplibregl.LngLatBounds();
+      restoredProfile.points.forEach(p => b.extend([p.lon, p.lat]));
+      lyr.bounds = b;
+      lyr.featureCount = restoredProfile.points.length;
+
+      if (gpxUndoStack.length === 0) {
+        document.getElementById('btn-undo-edit').style.display = 'none';
+      }
+
+      clearGpxSelection();
+      updateProfileSummaryUI();
+      renderStartEndMarkers();
+      renderLayersList();
+      drawElevationTimeChart();
+      if (restoredProfile.points.length > 0) {
+        updateHoverPointFromData(restoredProfile.points[0], false);
+      }
+    }
+
+    function openSaveGpxModal(mode = 'manual', stats = null) {
+      const lyr = getActiveGpxLayer();
+      if (!lyr) return;
+      const prof = getActiveProfile();
+
+      const rawBase = (lyr.name || 'track').replace(/\.gpx$/i, '').replace(/[^a-zA-Z0-9_-]+/g, '_');
+      const suffix = mode === 'crop' ? '_cropped' : (mode === 'delete' ? '_edited' : '_copy');
+      const suggestedFile = `${rawBase}${suffix}.gpx`;
+
+      const headingEl = document.getElementById('save-modal-heading');
+      const descEl = document.getElementById('save-gpx-desc');
+      const inputEl = document.getElementById('save-gpx-filename');
+      const undoBtn = document.getElementById('btn-modal-undo');
+
+      inputEl.value = suggestedFile;
+      undoBtn.style.display = gpxUndoStack.length > 0 ? 'inline-flex' : 'none';
+
+      if (mode === 'crop' && stats) {
+        headingEl.textContent = 'GPX Section Cropped — Save as New File';
+        descEl.innerHTML = `
+          <div>✂️ <strong>Cropped to highlighted section:</strong> Kept <strong>${stats.newTotalPts.toLocaleString()} pts</strong> (${formatDist(stats.newTotalDistKm)}).</div>
+          <div style="margin-top:4px; color:#64748b;">Prompting to save your cropped GPX track as a new <code>.gpx</code> file:</div>
+        `;
+      } else if (mode === 'delete' && stats) {
+        headingEl.textContent = 'Highlighted Section Deleted — Save as New File';
+        descEl.innerHTML = `
+          <div>🗑️ <strong>Deleted highlighted section:</strong> Removed <strong>${stats.removedOrKeptPts.toLocaleString()} pts</strong> (${formatDist(stats.removedOrKeptDistKm)}).</div>
+          <div style="margin-top:4px;">Remaining track: <strong>${stats.newTotalPts.toLocaleString()} pts</strong> • <strong>${formatDist(stats.newTotalDistKm)}</strong>. Save as a new <code>.gpx</code> file below:</div>
+        `;
+      } else {
+        headingEl.textContent = 'Save GPX Track as New File';
+        descEl.innerHTML = `
+          <div>Export current GPX track (<strong>${prof.points.length.toLocaleString()} pts</strong> • <strong>${formatDist(prof.totalDistKm)}</strong>) as a standard GPX 1.1 XML file.</div>
+        `;
+      }
+
+      const backdrop = document.getElementById('save-gpx-modal-backdrop');
+      backdrop.classList.add('open');
+      setTimeout(() => {
+        inputEl.focus();
+        const dotIdx = inputEl.value.lastIndexOf('.gpx');
+        if (dotIdx > 0) inputEl.setSelectionRange(0, dotIdx);
+        else inputEl.select();
+      }, 40);
+    }
+
+    function closeSaveGpxModal() {
+      document.getElementById('save-gpx-modal-backdrop').classList.remove('open');
+    }
+
+    function escapeXml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&apos;');
+    }
+
+    function serializeLayerToGpxXml(lyr, customTrackName) {
+      const prof = getActiveProfile() || lyr.gpxData.combinedProfile;
+      const pts = prof.points;
+      const wpts = lyr.gpxData.waypoints || [];
+      const trackTitle = customTrackName || prof.name || lyr.name || 'Edited GPX Track';
+      const nowIso = new Date().toISOString();
+
+      const lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<gpx version="1.1" creator="USGS &amp; Esri GPX Explorer &amp; Editor" xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">',
+        '  <metadata>',
+        `    <name>${escapeXml(trackTitle)}</name>`,
+        `    <time>${nowIso}</time>`,
+        '  </metadata>'
+      ];
+
+      wpts.forEach(w => {
+        lines.push(`  <wpt lat="${w.lat.toFixed(7)}" lon="${w.lon.toFixed(7)}">`);
+        if (w.ele !== null && !isNaN(w.ele)) lines.push(`    <ele>${Number(w.ele).toFixed(2)}</ele>`);
+        if (w.name) lines.push(`    <name>${escapeXml(w.name)}</name>`);
+        if (w.desc) lines.push(`    <desc>${escapeXml(w.desc)}</desc>`);
+        lines.push('  </wpt>');
+      });
+
+      lines.push('  <trk>');
+      lines.push(`    <name>${escapeXml(trackTitle)}</name>`);
+      if (prof.activityType) {
+        lines.push(`    <type>${escapeXml(prof.activityType)}</type>`);
+      }
+      lines.push('    <trkseg>');
+
+      for (let i = 0; i < pts.length; i++) {
+        const p = pts[i];
+        lines.push(`      <trkpt lat="${p.lat.toFixed(7)}" lon="${p.lon.toFixed(7)}">`);
+        if (p.ele !== null && !isNaN(p.ele)) {
+          lines.push(`        <ele>${Number(p.ele).toFixed(2)}</ele>`);
+        }
+        if (p.timeStr) {
+          lines.push(`        <time>${escapeXml(p.timeStr)}</time>`);
+        } else if (prof.hasRealTime && p.timeMs) {
+          lines.push(`        <time>${new Date(p.timeMs).toISOString()}</time>`);
+        }
+        lines.push('      </trkpt>');
+      }
+
+      lines.push('    </trkseg>');
+      lines.push('  </trk>');
+      lines.push('</gpx>');
+      return lines.join('\n');
+    }
+
+    async function confirmSaveEditedGpx() {
+      const lyr = getActiveGpxLayer();
+      if (!lyr) return;
+
+      let fileName = (document.getElementById('save-gpx-filename').value || 'edited_track.gpx').trim();
+      if (!fileName.toLowerCase().endsWith('.gpx')) {
+        fileName += '.gpx';
+      }
+
+      const xmlContent = serializeLayerToGpxXml(lyr, fileName.replace(/\.gpx$/i, ''));
+      const blob = new Blob([xmlContent], { type: 'application/gpx+xml;charset=utf-8' });
+
+      // Try native File System Access API Save As dialog if available, otherwise trigger immediate browser download
+      if (window.showSaveFilePicker) {
+        try {
+          const handle = await window.showSaveFilePicker({
+            suggestedName: fileName,
+            types: [{
+              description: 'GPX GPS Exchange Format (.gpx)',
+              accept: { 'application/gpx+xml': ['.gpx'], 'application/xml': ['.gpx'] }
+            }]
+          });
+          const writable = await handle.createWritable();
+          await writable.write(blob);
+          await writable.close();
+          closeSaveGpxModal();
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') {
+            return; // User cancelled native file picker
+          }
+          // Fall through to standard <a download> on security/headless restrictions
+        }
+      }
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 200);
+
+      closeSaveGpxModal();
+    }
+
+    // Drag-to-resize bottom Elevation & Time Bar
+    let isResizingPanel = false;
+    document.getElementById('panel-resize-bar').addEventListener('mousedown', () => {
+      isResizingPanel = true;
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!isResizingPanel) return;
+      const panel = document.getElementById('elevation-time-panel');
+      const newH = Math.max(175, Math.min(460, window.innerHeight - e.clientY));
+      panel.style.height = `${newH}px`;
+      map.resize();
+      drawElevationTimeChart();
+    });
+    window.addEventListener('mouseup', () => {
+      isResizingPanel = false;
+    });
+    window.addEventListener('resize', () => {
+      map.resize();
+      drawElevationTimeChart();
+    });
+
+    // =========================================================================
+    // 7. SIDEBAR LAYER CARDS & CONTROLS
+    // =========================================================================
+    function toggleVisibility(idx, isVisible) {
+      const lyr = userLayers[idx];
+      lyr.visible = isVisible;
+      const val = isVisible ? 'visible' : 'none';
+      lyr.subLayerIds.forEach(subId => {
+        if (map.getLayer(subId)) map.setLayoutProperty(subId, 'visibility', val);
+      });
+    }
+
+    function updateLayerColor(idx, newColor) {
+      const lyr = userLayers[idx];
+      lyr.color = newColor;
+      if (lyr.isGpx && trackColorMode !== 'solid') {
+        document.getElementById('et-color-mode').value = 'solid';
+        trackColorMode = 'solid';
+      }
+      lyr.subLayerIds.forEach(subId => {
+        if (subId.endsWith('_line')) {
+          map.setPaintProperty(subId, 'line-color', newColor);
+        } else if (subId.endsWith('_circle')) {
+          map.setPaintProperty(subId, 'circle-color', newColor);
+        } else if (subId.endsWith('_fill')) {
+          map.setPaintProperty(subId, 'fill-color', newColor);
+        }
+      });
+      drawElevationTimeChart();
+    }
+
+    function updateLayerOpacity(idx, opacityVal) {
+      const lyr = userLayers[idx];
+      lyr.opacity = parseFloat(opacityVal);
+      lyr.subLayerIds.forEach(subId => {
+        if (subId.endsWith('_line') || subId.endsWith('_casing')) {
+          map.setPaintProperty(subId, 'line-opacity', lyr.opacity);
+        } else if (subId.endsWith('_circle') || subId.endsWith('_wpt')) {
+          map.setPaintProperty(subId, 'circle-opacity', lyr.opacity);
+        } else if (subId.endsWith('_fill')) {
+          map.setPaintProperty(subId, 'fill-opacity', lyr.opacity * 0.5);
+        }
+      });
+    }
+
+    function zoomToLayer(idx) {
+      const lyr = userLayers[idx];
+      if (lyr.isGpx) {
+        selectActiveGpxLayer(lyr.id, true);
+      } else if (lyr.bounds) {
+        map.fitBounds(lyr.bounds, { padding: 45, maxZoom: 16 });
+      }
+    }
+
+    function removeLayer(idx) {
+      const lyr = userLayers[idx];
+      lyr.subLayerIds.forEach(subId => {
+        if (map.getLayer(subId)) map.removeLayer(subId);
+      });
+      if (map.getSource(lyr.id)) map.removeSource(lyr.id);
+      userLayers.splice(idx, 1);
+
+      if (activeGpxLayerId === lyr.id) {
+        const nextGpx = userLayers.find(l => l.isGpx);
+        selectActiveGpxLayer(nextGpx ? nextGpx.id : null, false);
+      }
+      renderLayersList();
+    }
+
+    function renderLayersList() {
+      const container = document.getElementById('layers-list');
+      document.getElementById('layers-count-badge').textContent = `${userLayers.length} loaded`;
+
+      if (userLayers.length === 0) {
+        container.innerHTML = `
+          <div class="empty-state">
+            No GPX or GeoJSON files loaded yet.<br>
+            Click <strong>Open Local .GPX File</strong> above or choose a quick-load track.
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = '';
+      userLayers.forEach((lyr, idx) => {
+        const card = document.createElement('div');
+        const isActiveGpx = lyr.isGpx && lyr.id === activeGpxLayerId;
+        card.className = 'layer-card' + (isActiveGpx ? ' active-gpx' : '');
+
+        let gpxStatsHtml = '';
+        if (lyr.isGpx) {
+          const p = lyr.gpxData.combinedProfile;
+          gpxStatsHtml = `
+            <div class="gpx-card-stats" onclick="selectActiveGpxLayer('${lyr.id}', true)" style="cursor:pointer;" title="Click to view in Elevation & Time Bar">
+              <div class="gpx-stat-item">
+                <span class="gpx-stat-lbl">Distance</span>
+                <span class="gpx-stat-val">${formatDist(p.totalDistKm)}</span>
+              </div>
+              <div class="gpx-stat-item">
+                <span class="gpx-stat-lbl">Elev Gain</span>
+                <span class="gpx-stat-val">↑ ${formatEle(p.eleGainM)}</span>
+              </div>
+              <div class="gpx-stat-item">
+                <span class="gpx-stat-lbl">${p.hasRealTime ? 'Duration' : 'Est. Time'}</span>
+                <span class="gpx-stat-val">${formatDuration(p.totalTimeSec)}</span>
+              </div>
+            </div>
+          `;
+        }
+
+        card.innerHTML = `
+          <div class="layer-header">
+            <input type="checkbox" class="layer-visibility-cb" ${lyr.visible ? 'checked' : ''} onchange="toggleVisibility(${idx}, this.checked)" title="Show/Hide Layer" />
+            <span class="layer-title-text" onclick="zoomToLayer(${idx})" title="${lyr.name}">${lyr.isGpx ? '📈 ' : '🗺️ '}${lyr.name}</span>
+            <span class="layer-badge">${lyr.count.toLocaleString()} pts</span>
+            <div class="layer-tools">
+              <button class="btn-icon" title="Zoom to track & show profile" onclick="zoomToLayer(${idx})">🔍</button>
+              <button class="btn-icon btn-danger" title="Remove layer" onclick="removeLayer(${idx})">✕</button>
+            </div>
+          </div>
+          ${gpxStatsHtml}
+          <div class="layer-details">
+            <input type="color" class="color-input" value="${lyr.color}" onchange="updateLayerColor(${idx}, this.value)" title="Track Color" />
+            <input type="range" class="opacity-slider" min="0.1" max="1" step="0.05" value="${lyr.opacity}" oninput="updateLayerOpacity(${idx}, this.value)" title="Layer Opacity" />
+            <span style="min-width:30px; text-align:right;">${Math.round(lyr.opacity * 100)}%</span>
+          </div>
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    // =========================================================================
+    // 8. LOCAL FILE OPENING (.GPX & .GEOJSON) + DRAG & DROP + PRESET LOADER
+    // =========================================================================
+    function handleLocalFiles(files) {
+      if (!files || !files.length) return;
+      Array.from(files).forEach(file => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          const text = e.target.result;
+          const lower = file.name.toLowerCase();
+          const cleanName = file.name.replace(/\.(gpx|geojson|json|xml)$/i, '');
+          try {
+            if (lower.endsWith('.gpx') || text.trim().startsWith('<?xml') || text.includes('<gpx')) {
+              const parsed = parseGpxXml(text, cleanName);
+              addGpxLayer(cleanName, parsed);
+            } else {
+              const json = JSON.parse(text);
+              addGeoJsonLayer(cleanName, json);
+            }
+          } catch (err) {
+            alert(`Error loading "${file.name}": ${err.message}`);
+          }
+        };
+        reader.readAsText(file);
+      });
+    }
+
+    document.getElementById('layer-file-input').addEventListener('change', (e) => {
+      handleLocalFiles(e.target.files);
+      e.target.value = '';
+    });
+
+    const dropOverlay = document.getElementById('map-drop-overlay');
+    window.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropOverlay.style.display = 'flex';
+    });
+    window.addEventListener('dragleave', (e) => {
+      if (e.relatedTarget === null) dropOverlay.style.display = 'none';
+    });
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropOverlay.style.display = 'none';
+      if (e.dataTransfer && e.dataTransfer.files) {
+        handleLocalFiles(e.dataTransfer.files);
+      }
+    });
+
+    // Embedded fallback GPX track (in case opened via file:// where fetch() is blocked by CORS)
+    function generateEmbeddedDemoGpx() {
+      const coords = [
+        [37.30496, -121.88757, 36.4, "2026-10-10T21:38:07Z"],
+        [37.30612, -121.88940, 38.2, "2026-10-10T21:40:15Z"],
+        [37.30845, -121.89210, 42.5, "2026-10-10T21:43:00Z"],
+        [37.31180, -121.89580, 49.0, "2026-10-10T21:46:30Z"],
+        [37.31520, -121.89910, 56.8, "2026-10-10T21:50:10Z"],
+        [37.31890, -121.90320, 64.1, "2026-10-10T21:54:45Z"],
+        [37.32240, -121.90750, 71.5, "2026-10-10T21:59:20Z"],
+        [37.32510, -121.91120, 75.3, "2026-10-10T22:04:00Z"],
+        [37.32380, -121.91480, 68.4, "2026-10-10T22:09:15Z"],
+        [37.32010, -121.91230, 60.2, "2026-10-10T22:14:40Z"],
+        [37.31640, -121.90680, 52.7, "2026-10-10T22:20:10Z"],
+        [37.31210, -121.90050, 45.3, "2026-10-10T22:25:50Z"],
+        [37.30820, -121.89380, 39.8, "2026-10-10T22:31:15Z"],
+        [37.30498, -121.88760, 36.1, "2026-10-10T22:36:18Z"]
+      ];
+      // Interpolate 280 dense points for smooth profile fallback
+      let trkpts = '';
+      for (let i = 0; i < coords.length - 1; i++) {
+        const c0 = coords[i], c1 = coords[i + 1];
+        const t0 = Date.parse(c0[3]), t1 = Date.parse(c1[3]);
+        const steps = 20;
+        for (let s = 0; s < steps; s++) {
+          const f = s / steps;
+          const lat = (c0[0] + f * (c1[0] - c0[0]) + Math.sin(f * Math.PI) * 0.0003).toFixed(6);
+          const lon = (c0[1] + f * (c1[1] - c0[1]) + Math.cos(f * Math.PI) * 0.0003).toFixed(6);
+          const ele = (c0[2] + f * (c1[2] - c0[2]) + Math.sin(f * Math.PI * 2) * 1.4).toFixed(1);
+          const tm = new Date(t0 + f * (t1 - t0)).toISOString();
+          trkpts += `<trkpt lat="${lat}" lon="${lon}"><ele>${ele}</ele><time>${tm}</time></trkpt>\n`;
+        }
+      }
+      return `<?xml version="1.0" encoding="UTF-8"?>
+        <gpx version="1.1" creator="GPXWebMapper">
+          <trk><name>Afternoon Oil Change</name><type>cycling</type><trkseg>${trkpts}</trkseg></trk>
+        </gpx>`;
+    }
+
+    async function loadSampleOrLocalGpx(fileName) {
+      const cleanName = fileName.replace(/\.gpx$/i, '');
+      try {
+        const resp = await fetch(`./${fileName}`);
+        if (resp.ok) {
+          const xmlText = await resp.text();
+          const parsed = parseGpxXml(xmlText, cleanName);
+          addGpxLayer(cleanName, parsed);
+          return;
+        }
+      } catch (e) {
+        // Fallback when opened directly via file:// protocol
+      }
+      if (fileName === 'Afternoon_Oil_Change.gpx') {
+        const xmlText = generateEmbeddedDemoGpx();
+        const parsed = parseGpxXml(xmlText, cleanName);
+        addGpxLayer(cleanName, parsed);
+      } else {
+        alert(`Browser security on file:// prevents automatic fetching of "${fileName}". Please click "Open Local .GPX File" and select "${fileName}" from your folder.`);
+      }
+    }
+
+    map.on('load', () => {
+      isMapReady = true;
+      renderLayersList();
+
+      // Auto-load Afternoon_Oil_Change.gpx on startup so the GPX track and Elevation/Time Bar are immediately ready
+      const params = new URLSearchParams(window.location.search);
+      const initialGpx = params.get('gpx') || 'Afternoon_Oil_Change.gpx';
+      if (initialGpx !== 'none') {
+        loadSampleOrLocalGpx(initialGpx);
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Santa Cruz Residential &amp; Poor Roads Address Analysis</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --primary: #0284c7;
+      --primary-dark: #0369a1;
+      --bg: #f8fafc;
+      --card-bg: #ffffff;
+      --border: #e2e8f0;
+      --text-main: #0f172a;
+      --text-muted: #64748b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text-main);
+      line-height: 1.6;
+      padding: 32px 24px;
+    }
+    .container {
+      max-width: 1140px;
+      margin: 0 auto;
+    }
+    header {
+      margin-bottom: 28px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 20px;
+    }
+    .header-tag {
+      display: inline-block;
+      background: #fee2e2;
+      color: #b91c1c;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      margin-bottom: 8px;
+    }
+    h1 {
+      font-size: 28px;
+      font-weight: 800;
+      color: #0f172a;
+      letter-spacing: -0.5px;
+    }
+    .subtitle {
+      color: var(--text-muted);
+      font-size: 14px;
+      margin-top: 4px;
+    }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+    .kpi-card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .kpi-title {
+      font-size: 11.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+    .kpi-value {
+      font-size: 30px;
+      font-weight: 800;
+      color: #0f172a;
+      line-height: 1.1;
+    }
+    .kpi-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin-top: 6px;
+    }
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 28px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+    }
+    .card-title {
+      font-size: 18px;
+      font-weight: 700;
+      color: #0f172a;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .card-desc {
+      font-size: 13.5px;
+      color: var(--text-muted);
+      margin-bottom: 18px;
+    }
+    .table-responsive {
+      overflow-x: auto;
+      margin-top: 10px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13.5px;
+      text-align: left;
+    }
+    th {
+      background: #f8fafc;
+      padding: 12px 14px;
+      font-weight: 700;
+      color: #475569;
+      border-bottom: 2px solid var(--border);
+      white-space: nowrap;
+    }
+    td {
+      padding: 11px 14px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    tr:hover td {
+      background-color: #f8fafc;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .method-comparison {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+      margin-bottom: 24px;
+    }
+    @media (max-width: 768px) {
+      .method-comparison { grid-template-columns: 1fr; }
+    }
+    .method-box {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+      background: #fcfcfd;
+    }
+    .method-box.accent-blue { border-color: #bae6fd; background: #f0f9ff; }
+    .method-box.accent-red { border-color: #fecaca; background: #fff5f5; }
+    .method-header {
+      font-size: 15px;
+      font-weight: 700;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .method-accent-blue { color: #0284c7; }
+    .method-accent-red { color: #dc2626; }
+    .method-desc {
+      font-size: 13px;
+      color: #475569;
+      line-height: 1.5;
+    }
+    .method-count {
+      font-size: 26px;
+      font-weight: 800;
+      margin-top: 10px;
+      color: #0f172a;
+    }
+
+    .callout {
+      padding: 16px 20px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      margin-top: 16px;
+      line-height: 1.55;
+    }
+    .callout-info { background: #eff6ff; border: 1px solid #bfdbfe; color: #1e40af; }
+    .callout-warning { background: #fffbeb; border: 1px solid #fde68a; color: #92400e; }
+    
+    footer {
+      margin-top: 40px;
+      text-align: center;
+      color: var(--text-muted);
+      font-size: 12px;
+      border-top: 1px solid var(--border);
+      padding-top: 20px;
+    }
+    footer a { color: var(--primary); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="header-tag">Pavement Management &amp; GIS Analysis</div>
+      <h1>Santa Cruz Residential &amp; Poor Roads Address Analysis</h1>
+      <div class="subtitle">Dual-method evaluation of addresses along "R - Residential/Local" streets and within 10-meter spatial buffers of degraded pavement</div>
+    </header>
+
+    <!-- Top KPI Grid -->
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-title">Residential Addresses (Name Match)</div>
+        <div class="kpi-value">19,368</div>
+        <div class="kpi-sub"><strong>62.3%</strong> of all Santa Cruz addresses (31,077)</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Addresses Along Poor Streets</div>
+        <div class="kpi-value">9,944</div>
+        <div class="kpi-sub">On 229 residential streets with PCI &lt; 50</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Within 10m Buffer of Poor Roads</div>
+        <div class="kpi-value">13</div>
+        <div class="kpi-sub">Strict spatial proximity (&le; 32.8 ft) to centerline</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-title">Within 20m Setback Corridor</div>
+        <div class="kpi-value">1,800</div>
+        <div class="kpi-sub">Standard residential setback distance</div>
+      </div>
+    </div>
+
+    <!-- Comparative Methodology Overview -->
+    <div class="card">
+      <div class="card-title"><span>📐</span> Dual Methodology Comparison</div>
+      <div class="card-desc">Comparing address identification between alphanumeric street name attribute linkage and geometric buffer proximity.</div>
+
+      <div class="method-comparison">
+        <div class="method-box accent-blue">
+          <div class="method-header method-accent-blue">
+            <span>🏷️</span> Method A: Road Name Attribute Match
+          </div>
+          <div class="method-desc">
+            Matches the address's street name (<code>STNAME</code> + <code>STSUFFIX</code>) against road centerlines classified as <strong>R - Residential/Local</strong> (737 segments, 441 unique streets).
+          </div>
+          <div class="method-count">19,368 <span style="font-size: 14px; font-weight: normal; color: #64748b;">addresses matched</span></div>
+          <div style="font-size: 12px; color: #0369a1; margin-top: 6px;">
+            Identifies all addresses whose legal access and street address front a residential street, regardless of parcel depth or building setback.
+          </div>
+        </div>
+
+        <div class="method-box accent-red">
+          <div class="method-header method-accent-red">
+            <span>⭕</span> Method B: 10-Meter Spatial Buffer
+          </div>
+          <div class="method-desc">
+            Constructs a precise 10.0-meter (32.8 ft) geometric buffer polygon along all poor/very poor road centerlines (<strong>Category IV &amp; V</strong>) and computes exact point-in-buffer intersection.
+          </div>
+          <div class="method-count">13 <span style="font-size: 14px; font-weight: normal; color: #64748b;">addresses within 10m</span></div>
+          <div style="font-size: 12px; color: #b91c1c; margin-top: 6px;">
+            Captures properties immediately adjacent to degraded pavement. All 13 addresses strictly inside the 10m corridor are on Residential/Local streets.
+          </div>
+        </div>
+      </div>
+
+      <div class="callout callout-info">
+        <strong>Why the difference in magnitude?</strong> Municipal address points in Santa Cruz are geocoded to <em>building footprints or parcel centroids</em>. Standard residential zoning requires 15–25 ft front-yard setbacks from the property line, which (combined with half the road right-of-way) places typical building frontages 12 to 20 meters from the centerline. Expanding the buffer to standard setback envelopes captures thousands of properties.
+      </div>
+    </div>
+
+    <!-- Exact 10m Buffer Address Listing -->
+    <div class="card">
+      <div class="card-title"><span>🎯</span> All Addresses Within 10m Buffer of Poor Roads</div>
+      <div class="card-desc">Complete inventory of the 13 address points located strictly within 10 meters (32.8 feet) of poor or very poor pavement segments.</div>
+
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>Site Address</th>
+              <th>APN</th>
+              <th style="text-align: right;">Distance to Centerline</th>
+              <th>Road Name</th>
+              <th>Pavement Condition</th>
+              <th style="text-align: center;">PCI Score</th>
+              <th>Coordinates</th>
+            </tr>
+          </thead>
+          <tbody>
+            
+    <tr>
+      <td style="font-weight: 700; color: #0f172a;">90 VILLAGE CIR</td>
+      <td style="font-family: monospace; font-size: 12px; color: #475569;">006-011-61</td>
+      <td style="text-align: right; font-weight: 700; color: #0369a1;">0.83 m <span style="font-size:11px; font-weight:normal; color:#64748b;">(2.7 ft)</span></td>
+      <td style="font-weight: 600;">VILLAGE CR</td>
+      <td>
+        <span class="badge" style="background:#fef2f2; color:#ef4444; border: 1px solid #ef4444;">
+          ● Category V - Very Poor
+        </span>
+      </td>
+      <td style="text-align: center; font-weight: 700;">22</td>
+      <td style="font-size: 12px; color: #64748b;">36.97675, -122.04904</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 700; color: #0f172a;">129 CONTINENTAL ST</td>
+      <td style="font-family: monospace; font-size: 12px; color: #475569;">004-167-01</td>
+      <td style="text-align: right; font-weight: 700; color: #0369a1;">3.13 m <span style="font-size:11px; font-weight:normal; color:#64748b;">(10.3 ft)</span></td>
+      <td style="font-weight: 600;">PALMETTA ST</td>
+      <td>
+        <span class="badge" style="background:#fff7ed; color:#f97316; border: 1px solid #f97316;">
+          ● Category IV - Poor
+        </span>
+      </td>
+      <td style="text-align: center; font-weight: 700;">49</td>
+      <td style="font-size: 12px; color: #64748b;">36.95898, -122.03464</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 700; color: #0f172a;">134 BLAINE ST</td>
+      <td style="font-family: monospace; font-size: 12px; color: #475569;">008-421-08</td>
+      <td style="text-align: right; font-weight: 700; color: #0369a1;">6.89 m <span style="font-size:11px; font-weight:normal; color:#64748b;">(22.6 ft)</span></td>
+      <td style="font-weight: 600;">MOON ALLEY</td>
+      <td>
+        <span class="badge" style="background:#fef2f2; color:#ef4444; border: 1px solid #ef4444;">
+          ● Category V - Very Poor
+        </span>
+      </td>
+      <td style="text-align: center; font-weight: 700;">0</td>
+      <td style="font-size: 12px; color: #64748b;">36.98137, -122.02365</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 700; color: #0f172a;">134 BLAINE ST E</td>
+      <td style="font-family: monospace; font-size: 12px; color: #475569;">008-421-08</td>
+      <td style="text-align: right; font-weight: 700; color: #0369a1;">6.89 m <span style="font-size:11px; font-weight:normal; color:#64748b;">(22.6 ft)</span></td>
+      <td style="font-weight: 600;">MOON ALLEY</td>
+      <td>
+        <span class="badge" style="background:#fef2f2; color:#ef4444; border: 1px solid #ef4444;">
+          ● Category V - Very Poor
+        </span>
+      </td>
+      <td style="text-align: center; font-weight: 700;">0</td>
+      <td style="font-size: 12px; color: #64748b;">36.98137, -122.02365</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 700; color: #0f172a;">145 RANKIN ST SUB</td>
+      <td style="font-family: monospace; font-size: 12px; color: #475569;">003-103-39</td>
+      <td style="text-align: right; font-weight: 700; color: #0369a1;">7.74 m <span style="font-size:11px; font-weight:normal; color:#64748b;">(25.4 ft)</span></td>
+      <td style="font-weight: 600;">SURFSIDE AV</td>
+      <td>
+        <span class="badge" style="background:#fff7ed; color:#f97316; border: 1px solid #f97316;">
+          ● Category IV - Poor
+        </span>
+      </td>
+      <td style="text-align: center; font-weight: 700;">36</td>
+      <td style="font-size: 12px; color: #64748b;">36.96023, -122.04165</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 700; color: #0f172a;">150 EMMET ST CMN-18</td>
+      <td style="font-family: monospace; font-size: 12px; color: #475569;">006-362-02</td>
+      <td style="text-align: right; font-weight: 700; color: #0369a1;">7.83 m <span style="font-size:11px; font-weight:normal; color:#64748b;">(25.7 ft)</span></td>
+      <td style="font-weight: 600;">SCHOOL ST</td>
+      <td>
+        <span class="badge" style="background:#fef2f2; color:#ef4444; border: 1px solid #ef4444;">
+          ● Category V - Very Poor
+        </span>
+      </td>
+      <td style="text-align: center; font-weight: 700;">3</td>
+      <td style="font-size: 12px; color: #64748b;">36.97777, -122.02875</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 700; color: #0f172a;">200 RAYMOND ST</td>
+      <td style="font-family: monospace; font-size: 12px; color: #475569;">007-286-01</td>
+      <td style="text-align: right; font-weight: 700; color: #0369a1;">8.81 m <span style="font-size:11px; font-weight:normal; color:#64748b;">(28.9 ft)</span></td>
+      <td style="font-weight: 600;">RAYMOND ST</td>
+      <td>
+        <span class="badge" style="background:#fef2f2; color:#ef4444; border: 1px solid #ef4444;">
+          ● Category V - Very Poor
+        </span>
+      </td>
+      <td style="text-align: center; font-weight: 700;">24</td>
+      <td style="font-size: 12px; color: #64748b;">36.96652, -122.01746</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 700; color: #0f172a;">205 ENCINAL ST</td>
+      <td style="font-family: monospace; font-size: 12px; color: #475569;">001-045-25</td>
+      <td style="text-align: right; font-weight: 700; color: #0369a1;">8.95 m <span style="font-size:11px; font-weight:normal; color:#64748b;">(29.4 ft)</span></td>
+      <td style="font-weight: 600;">LIMEKILN LN</td>
+      <td>
+        <span class="badge" style="background:#fef2f2; color:#ef4444; border: 1px solid #ef4444;">
+          ● Category V - Very Poor
+        </span>
+      </td>
+      <td style="text-align: center; font-weight: 700;">20</td>
+      <td style="font-size: 12px; color: #64748b;">36.98627, -122.03226</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 700; color: #0f172a;">150 ENCINAL ST</td>
+      <td style="font-family: monospace; font-size: 12px; color: #475569;">001-045-25</td>
+      <td style="text-align: right; font-weight: 700; color: #0369a1;">8.95 m <span style="font-size:11px; font-weight:normal; color:#64748b;">(29.4 ft)</span></td>
+      <td style="font-weight: 600;">LIMEKILN LN</td>
+      <td>
+        <span class="badge" style="background:#fef2f2; color:#ef4444; border: 1px solid #ef4444;">
+          ● Category V - Very Poor
+        </span>
+      </td>
+      <td style="text-align: center; font-weight: 700;">20</td>
+      <td style="font-size: 12px; color: #64748b;">36.98627, -122.03226</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 700; color: #0f172a;">526 SEABRIGHT AVE</td>
+      <td style="font-family: monospace; font-size: 12px; color: #475569;">011-163-11</td>
+      <td style="text-align: right; font-weight: 700; color: #0369a1;">9.25 m <span style="font-size:11px; font-weight:normal; color:#64748b;">(30.4 ft)</span></td>
+      <td style="font-weight: 600;">WATSON ST</td>
+      <td>
+        <span class="badge" style="background:#fef2f2; color:#ef4444; border: 1px solid #ef4444;">
+          ● Category V - Very Poor
+        </span>
+      </td>
+      <td style="text-align: center; font-weight: 700;">0</td>
+      <td style="font-size: 12px; color: #64748b;">36.96778, -122.00765</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 700; color: #0f172a;">320 MOTT AVE</td>
+      <td style="font-family: monospace; font-size: 12px; color: #475569;">010-232-13</td>
+      <td style="text-align: right; font-weight: 700; color: #0369a1;">9.42 m <span style="font-size:11px; font-weight:normal; color:#64748b;">(30.9 ft)</span></td>
+      <td style="font-weight: 600;">MOTT AV</td>
+      <td>
+        <span class="badge" style="background:#fff7ed; color:#f97316; border: 1px solid #f97316;">
+          ● Category IV - Poor
+        </span>
+      </td>
+      <td style="text-align: center; font-weight: 700;">26</td>
+      <td style="font-size: 12px; color: #64748b;">36.96691, -122.00888</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 700; color: #0f172a;">316 MOTT AVE</td>
+      <td style="font-family: monospace; font-size: 12px; color: #475569;">010-232-12</td>
+      <td style="text-align: right; font-weight: 700; color: #0369a1;">9.42 m <span style="font-size:11px; font-weight:normal; color:#64748b;">(30.9 ft)</span></td>
+      <td style="font-weight: 600;">MOTT AV</td>
+      <td>
+        <span class="badge" style="background:#fff7ed; color:#f97316; border: 1px solid #f97316;">
+          ● Category IV - Poor
+        </span>
+      </td>
+      <td style="text-align: center; font-weight: 700;">26</td>
+      <td style="font-size: 12px; color: #64748b;">36.96683, -122.00887</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 700; color: #0f172a;">318 MOTT AVE</td>
+      <td style="font-family: monospace; font-size: 12px; color: #475569;">010-232-12</td>
+      <td style="text-align: right; font-weight: 700; color: #0369a1;">9.42 m <span style="font-size:11px; font-weight:normal; color:#64748b;">(30.9 ft)</span></td>
+      <td style="font-weight: 600;">MOTT AV</td>
+      <td>
+        <span class="badge" style="background:#fff7ed; color:#f97316; border: 1px solid #f97316;">
+          ● Category IV - Poor
+        </span>
+      </td>
+      <td style="text-align: center; font-weight: 700;">26</td>
+      <td style="font-size: 12px; color: #64748b;">36.96683, -122.00887</td>
+    </tr>
+    
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Distance Sensitivity Analysis -->
+    <div class="card">
+      <div class="card-title"><span>📈</span> Spatial Distance Sensitivity Analysis</div>
+      <div class="card-desc">Number of address points captured as the buffer radius around poor roads expands from centerline to parcel building envelopes.</div>
+
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>Buffer Distance</th>
+              <th style="text-align: right;">Addresses Inside Buffer</th>
+              <th style="text-align: right;">% of City Total</th>
+              <th>Physical / Zoning Interpretation</th>
+            </tr>
+          </thead>
+          <tbody>
+            
+    <tr>
+      <td style="font-weight: 600;">&le; 10 meters (33 feet)</td>
+      <td style="text-align: right; font-weight: 700;">13</td>
+      <td style="text-align: right;">0.0% of city addresses</td>
+      <td style="color: #64748b; font-size: 12.5px;">Street centerline immediate corridor</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 600;">&le; 15 meters (49 feet)</td>
+      <td style="text-align: right; font-weight: 700;">404</td>
+      <td style="text-align: right;">1.3% of city addresses</td>
+      <td style="color: #64748b; font-size: 12.5px;">Front yard setback threshold</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 600;">&le; 20 meters (66 feet)</td>
+      <td style="text-align: right; font-weight: 700;">1,800</td>
+      <td style="text-align: right;">5.8% of city addresses</td>
+      <td style="color: #64748b; font-size: 12.5px;">Front yard setback threshold</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 600;">&le; 25 meters (82 feet)</td>
+      <td style="text-align: right; font-weight: 700;">4,655</td>
+      <td style="text-align: right;">15.0% of city addresses</td>
+      <td style="color: #64748b; font-size: 12.5px;">Full parcel building envelope threshold</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 600;">&le; 30 meters (98 feet)</td>
+      <td style="text-align: right; font-weight: 700;">7,444</td>
+      <td style="text-align: right;">24.0% of city addresses</td>
+      <td style="color: #64748b; font-size: 12.5px;">Full parcel building envelope threshold</td>
+    </tr>
+    
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Top Residential Streets Table -->
+    <div class="card">
+      <div class="card-title"><span>🏘️</span> Top Residential Streets by Address Density</div>
+      <div class="card-desc">The highest-density residential streets in Santa Cruz with predominant pavement condition category and average PCI score.</div>
+
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>Street Name</th>
+              <th style="text-align: right;">Address Count</th>
+              <th style="text-align: right;">% of Residential</th>
+              <th>Predominant Condition</th>
+              <th style="text-align: right;">Avg PCI</th>
+            </tr>
+          </thead>
+          <tbody>
+            
+    <tr>
+      <td style="font-weight: 600;">MISSION ST</td>
+      <td style="text-align: right; font-weight: 700;">644</td>
+      <td style="text-align: right;">3.3%</td>
+      <td>
+        <span class="badge" style="background:#ecfdf5; color:#10b981; border:1px solid #10b981;">
+          ● Category I - Very Good
+        </span>
+      </td>
+      <td style="text-align: right; font-weight: 600;">71.7</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 600;">SEABRIGHT AVE</td>
+      <td style="text-align: right; font-weight: 700;">440</td>
+      <td style="text-align: right;">2.3%</td>
+      <td>
+        <span class="badge" style="background:#ecfdf5; color:#10b981; border:1px solid #10b981;">
+          ● Category III - Good (Load)
+        </span>
+      </td>
+      <td style="text-align: right; font-weight: 600;">62.0</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 600;">CHESTNUT ST</td>
+      <td style="text-align: right; font-weight: 700;">383</td>
+      <td style="text-align: right;">2.0%</td>
+      <td>
+        <span class="badge" style="background:#ecfdf5; color:#10b981; border:1px solid #10b981;">
+          ● Category I - Very Good
+        </span>
+      </td>
+      <td style="text-align: right; font-weight: 600;">89.0</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 600;">FELIX ST</td>
+      <td style="text-align: right; font-weight: 700;">334</td>
+      <td style="text-align: right;">1.7%</td>
+      <td>
+        <span class="badge" style="background:#ecfdf5; color:#10b981; border:1px solid #10b981;">
+          ● Category III - Good (Load)
+        </span>
+      </td>
+      <td style="text-align: right; font-weight: 600;">50.0</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 600;">FREDERICK ST</td>
+      <td style="text-align: right; font-weight: 700;">317</td>
+      <td style="text-align: right;">1.6%</td>
+      <td>
+        <span class="badge" style="background:#ecfdf5; color:#10b981; border:1px solid #10b981;">
+          ● Category I - Very Good
+        </span>
+      </td>
+      <td style="text-align: right; font-weight: 600;">79.5</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 600;">CEDAR ST</td>
+      <td style="text-align: right; font-weight: 700;">290</td>
+      <td style="text-align: right;">1.5%</td>
+      <td>
+        <span class="badge" style="background:#ecfdf5; color:#10b981; border:1px solid #10b981;">
+          ● Category II - Good (Non-Load)
+        </span>
+      </td>
+      <td style="text-align: right; font-weight: 600;">67.0</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 600;">LAUREL ST</td>
+      <td style="text-align: right; font-weight: 700;">279</td>
+      <td style="text-align: right;">1.4%</td>
+      <td>
+        <span class="badge" style="background:#ecfdf5; color:#10b981; border:1px solid #10b981;">
+          ● Category III - Good (Load)
+        </span>
+      </td>
+      <td style="text-align: right; font-weight: 600;">50.0</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 600;">WALNUT AVE</td>
+      <td style="text-align: right; font-weight: 700;">276</td>
+      <td style="text-align: right;">1.4%</td>
+      <td>
+        <span class="badge" style="background:#ecfdf5; color:#10b981; border:1px solid #10b981;">
+          ● Category II - Good (Non-Load)
+        </span>
+      </td>
+      <td style="text-align: right; font-weight: 600;">59.0</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 600;">GRANDVIEW ST</td>
+      <td style="text-align: right; font-weight: 700;">256</td>
+      <td style="text-align: right;">1.3%</td>
+      <td>
+        <span class="badge" style="background:#ecfdf5; color:#10b981; border:1px solid #10b981;">
+          ● Category II - Good (Non-Load)
+        </span>
+      </td>
+      <td style="text-align: right; font-weight: 600;">38.3</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 600;">CAYUGA ST</td>
+      <td style="text-align: right; font-weight: 700;">254</td>
+      <td style="text-align: right;">1.3%</td>
+      <td>
+        <span class="badge" style="background:#ecfdf5; color:#10b981; border:1px solid #10b981;">
+          ● Category I - Very Good
+        </span>
+      </td>
+      <td style="text-align: right; font-weight: 600;">66.0</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 600;">NOBEL DR</td>
+      <td style="text-align: right; font-weight: 700;">246</td>
+      <td style="text-align: right;">1.3%</td>
+      <td>
+        <span class="badge" style="background:#ecfdf5; color:#10b981; border:1px solid #10b981;">
+          ● Category I - Very Good
+        </span>
+      </td>
+      <td style="text-align: right; font-weight: 600;">87.0</td>
+    </tr>
+    
+    <tr>
+      <td style="font-weight: 600;">RIVERSIDE AVE</td>
+      <td style="text-align: right; font-weight: 700;">234</td>
+      <td style="text-align: right;">1.2%</td>
+      <td>
+        <span class="badge" style="background:#ecfdf5; color:#10b981; border:1px solid #10b981;">
+          ● Category IV - Poor
+        </span>
+      </td>
+      <td style="text-align: right; font-weight: 600;">54.0</td>
+    </tr>
+    
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <footer>
+      Generated for the City of Santa Cruz Geospatial Dataset Analysis &bull; Dataset Sources: Santa Cruz Addresses FeatureServer &amp; Pavement Management FeatureServer &bull; <a href="./map.html">Open Web GIS Map Viewer</a> &bull; <a href="./roads_report.html">View PCICONDITI Distribution Report</a>
+    </footer>
+  </div>
+</body>
+</html>
