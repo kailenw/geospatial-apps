@@ -8,19 +8,19 @@ This directory contains the complete geospatial dataset of addresses for the **C
 
 | File | Size | Description |
 | :--- | :--- | :--- |
-| **[`santa_cruz_addresses.geojson`](file:///Users/wwright/Downloads/geospatial/santa_cruz_addresses.geojson)** | ~12.6 MB | Standard GeoJSON FeatureCollection in **WGS 84 (EPSG:4326)** containing **31,077** address points strictly within Santa Cruz city limits (`SCCityLMT = 'Yes'`). |
-| **[`santa_cruz_addresses.csv`](file:///Users/wwright/Downloads/geospatial/santa_cruz_addresses.csv)** | ~4.6 MB | Flat CSV containing **31,077** address records with explicit `latitude` and `longitude` coordinate columns. |
-| **[`santa_cruz_roads.geojson`](file:///Users/wwright/Downloads/geospatial/santa_cruz_roads.geojson)** | ~870 KB | Standard GeoJSON FeatureCollection in **WGS 84 (EPSG:4326)** containing **1,016** road centerlines with classifications and pavement condition metrics. |
-| **[`santa_cruz_roads.csv`](file:///Users/wwright/Downloads/geospatial/santa_cruz_roads.csv)** | ~340 KB | Flat CSV of **1,016** street segments with representative coordinates, WKT geometries, cross streets, and functional class. |
-| **[`map.html`](file:///Users/wwright/Downloads/geospatial/map.html)** | ~27 KB | Interactive Web GIS application with multi-layer upload, layer reordering (drag & drop), opacity sliders, color pickers, and non-OSM basemaps. |
-| **[`extract_arcgis_dataset.py`](file:///Users/wwright/Downloads/geospatial/extract_arcgis_dataset.py)** | ~5.8 KB | Universal Python script to extract any ArcGIS layer to WGS84 GeoJSON and CSV. |
+| **[`santa_cruz_addresses.geojson`](santa_cruz_addresses.geojson)** | ~12.6 MB | Standard GeoJSON FeatureCollection in **WGS 84 (EPSG:4326)** containing **31,077** address points strictly within Santa Cruz city limits (`SCCityLMT = 'Yes'`). |
+| **[`santa_cruz_addresses.csv`](santa_cruz_addresses.csv)** | ~4.6 MB | Flat CSV containing **31,077** address records with explicit `latitude` and `longitude` coordinate columns. |
+| **[`santa_cruz_roads.geojson`](santa_cruz_roads.geojson)** | ~870 KB | Standard GeoJSON FeatureCollection in **WGS 84 (EPSG:4326)** containing **1,016** road centerlines with classifications and pavement condition metrics. |
+| **[`santa_cruz_roads.csv`](santa_cruz_roads.csv)** | ~340 KB | Flat CSV of **1,016** street segments with representative coordinates, WKT geometries, cross streets, and functional class. |
+| **[`map.html`](map.html)** | ~27 KB | Interactive Web GIS application with multi-layer upload, layer reordering (drag & drop), opacity sliders, color pickers, and non-OSM basemaps. |
+| **[`extract_arcgis_dataset.py`](extract_arcgis_dataset.py)** | ~5.8 KB | Universal Python script to extract any ArcGIS layer to WGS84 GeoJSON and CSV. |
 
 ---
 
 ## 🗺️ Quick Interactive Map
 
 To view and explore all 31,077 addresses immediately on a map:
-1. Open **[`map.html`](file:///Users/wwright/Downloads/geospatial/map.html)** in your web browser.
+1. Open **[`map.html`](map.html)** in your web browser.
 2. If your browser restricts local file fetching over `file://`, use the **Select santa_cruz_addresses.geojson** button in the top-left panel or run a quick local HTTP server:
    ```bash
    python3 -m http.server 8000
