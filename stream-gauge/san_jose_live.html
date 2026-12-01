@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>San Jose Stream Gauge Dashboard (Live Browser Edition)</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            storm: {
+              950: '#070b14',
+              900: '#0d1424',
+              800: '#152036',
+              700: '#1f2e4d',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Chart.js + Date Adapter + Annotation Plugin -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .leaflet-container { background: #0b1120; }
+    .pulse-ring {
+      animation: pulseRing 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+    @keyframes pulseRing {
+      0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.7); }
+      70% { transform: scale(1); box-shadow: 0 0 0 12px rgba(56, 189, 248, 0); }
+      100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+    }
+    /* Custom thin scrollbars */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0d1424; }
+    ::-webkit-scrollbar-thumb { background: #2a3b5c; border-radius: 3px; }
+  </style>
+</head>
+<body class="bg-storm-950 text-slate-100 min-h-screen flex flex-col">
+
+  <!-- Top Header & Alma Ave Live Banner -->
+  <header class="bg-storm-900 border-b border-slate-800 sticky top-0 z-30 shadow-lg">
+    <div class="max-w-[1680px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-400">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg font-bold tracking-tight text-white flex items-center gap-2">
+            San Jose Stream Gauge Dashboard
+            <span class="text-[11px] font-semibold uppercase px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30">Live Valley Water ALERT</span>
+          </h1>
+          <p class="text-xs text-slate-400">Guadalupe River Corridor (Alma Ave Focus) &bull; South Bay &bull; Extensible to Santa Cruz</p>
+        </div>
+      </div>
+
+      <!-- Alma Ave Quick-Status Pill -->
+      <div id="almaBanner" onclick="focusAlma()" class="cursor-pointer flex items-center gap-3 px-3.5 py-2 rounded-xl bg-storm-800 border border-sky-500/40 hover:border-sky-400 transition">
+        <div class="w-2.5 h-2.5 rounded-full bg-sky-400 pulse-ring"></div>
+        <div>
+          <div class="text-[11px] uppercase tracking-wider text-sky-300 font-semibold">Guadalupe @ Alma Ave (5138)</div>
+          <div class="text-sm font-bold text-white flex items-center gap-2">
+            <span id="almaStage">-- ft</span>
+            <span id="almaDelta" class="text-xs font-normal text-slate-300">Loading...</span>
+          </div>
+        </div>
+        <span id="almaBadge" class="text-xs font-semibold px-2 py-0.5 rounded bg-slate-700 text-slate-200">--</span>
+      </div>
+
+      <!-- Controls -->
+      <div class="flex items-center gap-2">
+        <span id="lastUpdated" class="text-xs text-slate-400 hidden sm:inline">Updating...</span>
+        <button id="refreshBtn" onclick="refreshAll()" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+          </svg>
+          Refresh
+        </button>
+      </div>
+    </div>
+
+    <!-- Filter Bar -->
+    <div class="max-w-[1680px] mx-auto px-4 pb-2.5 flex flex-wrap items-center gap-2 text-xs">
+      <button onclick="setFilter('guadalupe')" id="flt-guadalupe" class="flt-btn px-3 py-1 rounded-full font-medium bg-sky-600 text-white">Guadalupe River Focus</button>
+      <button onclick="setFilter('streams')" id="flt-streams" class="flt-btn px-3 py-1 rounded-full font-medium bg-storm-800 text-slate-300 hover:bg-storm-700">All South Bay Streams</button>
+      <button onclick="setFilter('precip')" id="flt-precip" class="flt-btn px-3 py-1 rounded-full font-medium bg-storm-800 text-slate-300 hover:bg-storm-700">+ Precipitation</button>
+      <button onclick="setFilter('reservoirs')" id="flt-reservoirs" class="flt-btn px-3 py-1 rounded-full font-medium bg-storm-800 text-slate-300 hover:bg-storm-700">+ Reservoirs</button>
+      <a href="santa_cruz_live.html" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-600/25 border border-purple-400/60 hover:bg-purple-600/40 text-purple-200 font-semibold transition">
+        🌊 Santa Cruz &amp; San Lorenzo &rarr;
+      </a>
+      <a href="sonoma_live.html" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-600/25 border border-emerald-400/60 hover:bg-emerald-600/40 text-emerald-200 font-semibold transition">
+        🌲 Sonoma &amp; Russian River &rarr;
+      </a>
+    </div>
+  </header>
+
+  <!-- Guadalupe River Corridor Live Hydrographs (Upstream -> Downstream) -->
+  <section class="max-w-[1680px] w-full mx-auto px-4 pt-3">
+    <div class="flex items-center justify-between mb-2">
+      <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Guadalupe River Corridor — Live Rising Water Graphs &amp; Flood Stage Lines (Upstream &rarr; Downstream)</h2>
+      <span class="text-[11px] text-slate-500">48h water level vs. Flood Watch / Flood Stage &bull; Click any graph to inspect</span>
+    </div>
+    <div id="corridorStrip" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
+  </section>
+
+  <!-- Main Workspace: Map (Left) + Telemetry & Hydrograph Inspector (Right) -->
+  <main class="max-w-[1680px] w-full mx-auto px-4 py-3 grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1">
+
+    <!-- Map Column -->
+    <div class="lg:col-span-7 flex flex-col bg-storm-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl min-h-[520px]">
+      <div class="px-4 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-3 flex-wrap">
+          <span class="font-semibold text-slate-200">South Bay Hydrologic Map</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"></span>Normal</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span>Flood Watch</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-orange-500 inline-block"></span>Overtop</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>Flood</span>
+          </div>
+        <select id="basemapSelect" onchange="switchBasemap(this.value)" class="bg-storm-800 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200">
+          <option value="esriDark">Esri Dark Gray</option>
+          <option value="esriTopo">Esri World Topo</option>
+          <option value="esriStreet">Esri World Street</option>
+          <option value="esriSat">Esri World Imagery</option>
+        </select>
+      </div>
+      <div id="map" class="flex-1 min-h-[480px] w-full"></div>
+    </div>
+
+    <!-- Inspector Column: Selected Gauge + Chart -->
+    <div class="lg:col-span-5 flex flex-col gap-4">
+
+      <!-- Selected Gauge Telemetry & Thresholds -->
+      <div class="bg-storm-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold" id="selWatershed">Guadalupe Watershed</div>
+            <h3 class="text-base font-bold text-white" id="selName">Guadalupe River at Alma Ave (Stage Only)</h3>
+            <div class="text-xs text-slate-400 mt-0.5" id="selMeta">Gage ID: 5138</div>
+          </div>
+          <span id="selStatusBadge" class="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-800 text-slate-200">--</span>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 my-3">
+          <div class="bg-storm-800/80 border border-slate-700/70 rounded-xl p-2.5">
+            <div class="text-[11px] text-slate-400">Current Stage</div>
+            <div class="text-xl font-bold text-white" id="selStage">-- ft</div>
+          </div>
+          <div class="bg-storm-800/80 border border-slate-700/70 rounded-xl p-2.5">
+            <div class="text-[11px] text-slate-400">Discharge Flow</div>
+            <div class="text-xl font-bold text-sky-300" id="selFlow">-- cfs</div>
+          </div>
+          <div class="bg-storm-800/80 border border-slate-700/70 rounded-xl p-2.5">
+            <div class="text-[11px] text-slate-400">Flood Watch (TH1)</div>
+            <div class="text-xl font-bold text-amber-300" id="selTh1">-- ft</div>
+          </div>
+        </div>
+
+        <!-- Threshold Progress Bar -->
+        <div id="thresholdBarWrap" class="mb-2 hidden">
+          <div class="flex justify-between text-[11px] text-slate-400 mb-1">
+            <span>0 ft</span>
+            <span id="thLabels">Watch: -- | Overtop: -- | Flood: --</span>
+          </div>
+          <div class="w-full h-2.5 bg-storm-800 rounded-full overflow-hidden border border-slate-700">
+            <div id="thresholdBar" class="h-full bg-emerald-400 transition-all duration-500" style="width: 0%"></div>
+          </div>
+          <p id="selThresholdDesc" class="text-[11px] text-slate-400 mt-1.5 leading-relaxed"></p>
+        </div>
+      </div>
+
+      <!-- Historical Hydrograph Card -->
+      <div class="bg-storm-900 border border-slate-800 rounded-2xl p-4 shadow-xl flex-1 flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <h3 class="text-sm font-bold text-white">Historical Hydrograph &amp; Forecast</h3>
+          <div class="flex items-center gap-1 text-xs">
+            <button onclick="setRange(1)" class="rng-btn px-2 py-1 rounded bg-storm-800 hover:bg-storm-700 text-slate-300" data-days="1">24h</button>
+            <button onclick="setRange(2)" class="rng-btn px-2 py-1 rounded bg-sky-600 text-white" data-days="2">48h</button>
+            <button onclick="setRange(7)" class="rng-btn px-2 py-1 rounded bg-storm-800 hover:bg-storm-700 text-slate-300" data-days="7">7d</button>
+            <button onclick="setRange(30)" class="rng-btn px-2 py-1 rounded bg-storm-800 hover:bg-storm-700 text-slate-300" data-days="30">30d</button>
+            <button onclick="setRange(365)" class="rng-btn px-2 py-1 rounded bg-storm-800 hover:bg-storm-700 text-slate-300" data-days="365">1y</button>
+          </div>
+        </div>
+        <div class="relative flex-1 min-h-[340px]">
+          <canvas id="hydroChart"></canvas>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Searchable Station Table -->
+  <section class="max-w-[1680px] w-full mx-auto px-4 pb-8">
+    <div class="bg-storm-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <h2 class="text-sm font-bold text-white">All Monitored Stream Gauges (<span id="tableCount">0</span>)</h2>
+        <div class="flex items-center gap-2">
+          <input id="searchInput" type="text" oninput="renderTable()" placeholder="Search creek, river, or gage ID..." class="bg-storm-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-400 w-64 focus:outline-none focus:border-sky-500" />
+        </div>
+      </div>
+      <div class="overflow-x-auto max-h-[340px]">
+        <table class="w-full text-left text-xs border-collapse">
+          <thead class="sticky top-0 bg-storm-800 text-slate-300 uppercase text-[11px]">
+            <tr>
+              <th class="py-2 px-3">Gage ID</th>
+              <th class="py-2 px-3">Station Name</th>
+              <th class="py-2 px-3">Watershed</th>
+              <th class="py-2 px-3">Stage (ft)</th>
+              <th class="py-2 px-3">Flow (cfs)</th>
+              <th class="py-2 px-3">Flood Watch</th>
+              <th class="py-2 px-3">Status</th>
+              <th class="py-2 px-3">Updated</th>
+            </tr>
+          </thead>
+          <tbody id="stationTableBody" class="divide-y divide-slate-800/80"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    // --- State ---
+    let allStreams = [];
+    let allPrecip = [];
+    let allReservoirs = [];
+    
+    let santaCruzStreams = [];
+    let activeFilter = 'guadalupe';
+    let selectedGageId = '5138';
+    
+    let currentDays = 2;
+    
+    
+    let hydroChart = null;
+    let corridorCharts = {};
+
+    const USGS_HIVIS_CAMERAS = [
+      {
+        cameraId: 'USGS-11169025',
+        name: 'Guadalupe River above Hwy 101 at San Jose (USGS HIVIS)',
+        status: 'Active',
+        externalUrl: 'https://apps.usgs.gov/hivis/camera/CA_GUADALUPE_R_ABV_HWY_101_A_SAN_JOSE_CA'
+      },
+      {
+        cameraId: 'USGS-11164500',
+        name: 'San Francisquito Creek at Stanford (USGS HIVIS)',
+        status: 'Active',
+        externalUrl: 'https://apps.usgs.gov/hivis/camera/CA_San_Francisquito_C_A_Stanford_University'
+      }
+    ];
+
+    // Ordered Guadalupe River corridor (upstream -> downstream)
+    const GUADALUPE_CORRIDOR_IDS = [
+      '5017',   // Guadalupe Creek below Guadalupe Reservoir
+      '5016',   // Alamitos Creek below Almaden Reservoir
+      '5023_2', // Guadalupe River above Almaden Expwy
+      '5138',   // Guadalupe River at Alma Ave (Focus)
+      '5109',   // Guadalupe River at US-101
+      '5108',   // Guadalupe River at Montague Expwy
+      '5111',   // Guadalupe River at Gold St
+      '5159'    // Alviso Slough
+    ];
+
+    // --- Map Setup (Enterprise non-OSM basemaps) ---
+    const basemaps = {
+      esriDark: L.layerGroup([
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+          attribution: 'Tiles &copy; Esri',
+          maxZoom: 16
+        }),
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
+          maxZoom: 16
+        })
+      ]),
+      esriTopo: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri',
+        maxZoom: 19
+      }),
+      esriStreet: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri',
+        maxZoom: 19
+      }),
+      esriSat: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri',
+        maxZoom: 19
+      })
+    };
+
+    const map = L.map('map', {
+      center: [37.318, -121.895],
+      zoom: 12,
+      layers: [basemaps.esriDark]
+    });
+
+    const gaugeLayer = L.layerGroup().addTo(map);
+    
+
+    function switchBasemap(key) {
+      Object.values(basemaps).forEach(l => map.removeLayer(l));
+      basemaps[key].addTo(map);
+    }
+
+    // --- Helpers ---
+    function getThresholdState(g) {
+      const stage = g.stage ?? g.value;
+      if (stage === null || stage === undefined) {
+        return { level: 'unknown', label: 'No Data', color: '#64748b', badgeClass: 'bg-slate-700 text-slate-300' };
+      }
+      if (g.th3_direct && stage >= g.th3_direct) {
+        return { level: 'flood', label: 'Flood Stage', color: '#f43f5e', badgeClass: 'bg-rose-500/20 text-rose-300 border border-rose-500/40' };
+      }
+      if (g.th2_direct && stage >= g.th2_direct) {
+        return { level: 'overtop', label: 'Overtopping', color: '#f97316', badgeClass: 'bg-orange-500/20 text-orange-300 border border-orange-500/40' };
+      }
+      if (g.th1_direct && stage >= g.th1_direct) {
+        return { level: 'watch', label: 'Flood Watch', color: '#fbbf24', badgeClass: 'bg-amber-500/20 text-amber-300 border border-amber-500/40' };
+      }
+      return { level: 'normal', label: 'Normal', color: '#34d399', badgeClass: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' };
+    }
+
+    function fmtTime(iso) {
+      if (!iso) return '--';
+      const d = new Date(iso);
+      return isNaN(d) ? iso : d.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+    }
+
+    // --- Data Loading ---
+
+    const VALLEY_WATER_API = 'https://alertdata.valleywater.org';
+    const USGS_IV_API = 'https://waterservices.usgs.gov/nwis/iv/';
+
+    async function fetchSantaCruzUsgsDirect() {
+      const url = `${USGS_IV_API}?format=json&countyCd=06087&parameterCd=00065,00060&siteStatus=active`;
+      const res = await fetch(url);
+      const data = await res.json();
+      const timeSeries = data?.value?.timeSeries || [];
+      const sites = {};
+      for (const ts of timeSeries) {
+        const src = ts.sourceInfo || {};
+        const code = src.siteCode?.[0]?.value;
+        if (!code) continue;
+        const loc = src.geoLocation?.geogLocation || {};
+        const varCode = ts.variable?.variableCode?.[0]?.value;
+        const values = ts.values?.[0]?.value || [];
+        const latest = values.length ? values[values.length - 1] : {};
+        let val = parseFloat(latest.value);
+        if (Number.isNaN(val) || val <= -99999) val = null;
+        if (!sites[code]) {
+          sites[code] = {
+            gageId: `USGS-${code}`,
+            usgsId: code,
+            name: (src.siteName || `USGS ${code}`).replace(/\w\S*/g, w => w[0].toUpperCase() + w.slice(1).toLowerCase()),
+            latitude: loc.latitude,
+            longitude: loc.longitude,
+            watershed: 'Santa Cruz County (USGS)',
+            region: 'santacruz',
+            stage: null,
+            flow: null,
+            timestamp: latest.dateTime || null,
+            status: 'Active',
+            gageType: 'StreamStageDischarge'
+          };
+        }
+        if (varCode === '00065' && val !== null) {
+          sites[code].stage = val;
+          sites[code].timestamp = latest.dateTime || sites[code].timestamp;
+        } else if (varCode === '00060' && val !== null) {
+          sites[code].flow = val;
+          sites[code].timestamp = latest.dateTime || sites[code].timestamp;
+        }
+      }
+      const list = Object.values(sites);
+      return { streams: list, count: list.length };
+    }
+
+    async function fetchHistoryDirect(gageId, days) {
+      const end = new Date();
+      const start = new Date(end.getTime() - days * 86400000);
+      const fmtDate = d => d.toISOString().slice(0, 10);
+      const startStr = fmtDate(start);
+      const endStr = fmtDate(end);
+
+      if (gageId.startsWith('USGS-')) {
+        const siteNo = gageId.replace('USGS-', '');
+        const url = `${USGS_IV_API}?format=json&sites=${encodeURIComponent(siteNo)}&parameterCd=00065,00060&startDT=${startStr}&endDT=${endStr}`;
+        const res = await fetch(url);
+        const usgsData = await res.json();
+        const seriesMap = {};
+        for (const ts of (usgsData?.value?.timeSeries || [])) {
+          const vcode = ts.variable?.variableCode?.[0]?.value;
+          for (const pt of (ts.values?.[0]?.value || [])) {
+            const t = pt.dateTime;
+            const val = parseFloat(pt.value);
+            if (Number.isNaN(val) || val <= -99999) continue;
+            if (!seriesMap[t]) seriesMap[t] = { id: gageId, timestamp: t, value: null, rating: null };
+            if (vcode === '00065') seriesMap[t].value = val;
+            else if (vcode === '00060') seriesMap[t].rating = val;
+          }
+        }
+        const rows = Object.values(seriesMap).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+        return { metadata: { id: gageId }, data: rows };
+      }
+
+      const url = `${VALLEY_WATER_API}/sensorData/${encodeURIComponent(gageId)}/range/${startStr}/${endStr}?includeRating=true&skipZeroValues=true`;
+      const res = await fetch(url);
+      return await res.json();
+    }
+
+    async function fetchForecastDirect(gageId) {
+      const url = `${VALLEY_WATER_API}/sensorData/forecast/${encodeURIComponent(gageId)}`;
+      const res = await fetch(url);
+      return await res.json();
+    }
+
+    async function refreshAll() {
+      document.getElementById('lastUpdated').textContent = 'Refreshing...';
+      try {
+        const sensRes = await fetch(`${VALLEY_WATER_API}/sensor/current`);
+        const sensData = await sensRes.json();
+
+        allStreams = sensData.streams || [];
+        allPrecip = sensData.precipitation || [];
+        allReservoirs = sensData.reservoirs || [];
+        
+
+        
+
+        updateAlmaBanner();
+        renderCorridorStrip();
+        
+        renderMapMarkers();
+        renderTable();
+        selectStation(selectedGageId, false);
+        
+
+        document.getElementById('lastUpdated').textContent = 'Updated ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      } catch (err) {
+        console.error(err);
+        document.getElementById('lastUpdated').textContent = 'Update error';
+      }
+    }
+
+    function updateAlmaBanner() {
+      const alma = allStreams.find(s => s.gageId === '5138');
+      if (!alma) return;
+      const st = getThresholdState(alma);
+      const stage = alma.stage ?? alma.value;
+      document.getElementById('almaStage').textContent = stage !== null ? `${stage.toFixed(2)} ft` : '-- ft';
+      if (alma.th1_direct && stage !== null) {
+        const diff = (alma.th1_direct - stage).toFixed(2);
+        document.getElementById('almaDelta').textContent = diff > 0
+          ? `(${diff} ft below Flood Watch ${alma.th1_direct} ft)`
+          : `(${Math.abs(diff)} ft ABOVE Flood Watch!)`;
+      }
+      const badge = document.getElementById('almaBadge');
+      badge.textContent = st.label;
+      badge.className = `text-xs font-semibold px-2 py-0.5 rounded ${st.badgeClass}`;
+    }
+
+    function renderCorridorHighlight() {
+      GUADALUPE_CORRIDOR_IDS.forEach(id => {
+        const card = document.getElementById(`corr-card-${id}`);
+        if (!card) return;
+        const isAlma = id === '5138';
+        const isSel = id === selectedGageId;
+        card.className = `cursor-pointer rounded-xl p-3 border transition flex flex-col ${
+          isSel ? 'bg-sky-950/60 border-sky-400 ring-1 ring-sky-400/50'
+          : isAlma ? 'bg-storm-800 border-sky-500/40 hover:border-sky-400'
+          : 'bg-storm-900 border-slate-800 hover:border-slate-600'
+        }`;
+      });
+    }
+
+    function renderCorridorStrip() {
+      const el = document.getElementById('corridorStrip');
+      Object.values(corridorCharts).forEach(ch => ch.destroy());
+      corridorCharts = {};
+
+      el.innerHTML = GUADALUPE_CORRIDOR_IDS.map(id => {
+        const g = allStreams.find(s => s.gageId === id);
+        if (!g) return '';
+        const st = getThresholdState(g);
+        const isAlma = id === '5138';
+        const isSel = id === selectedGageId;
+        const stage = g.stage ?? g.value;
+        const floodRef = g.th3_direct || g.th2_direct || g.th1_direct;
+        return `
+          <div id="corr-card-${g.gageId}" onclick="selectStation('${g.gageId}', true)"
+               class="cursor-pointer rounded-xl p-3 border transition flex flex-col ${isSel ? 'bg-sky-950/60 border-sky-400 ring-1 ring-sky-400/50' : isAlma ? 'bg-storm-800 border-sky-500/40 hover:border-sky-400' : 'bg-storm-900 border-slate-800 hover:border-slate-600'}">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[10px] font-mono text-slate-400">${g.gageId}${isAlma ? ' ★ ALMA' : ''}</span>
+              <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded ${st.badgeClass}">${st.label}</span>
+            </div>
+            <div class="text-xs font-semibold text-white truncate mt-0.5" title="${g.name}">${g.name.replace('Guadalupe River ', '').replace(' (Stage Only)', '')}</div>
+            <div class="flex items-baseline justify-between mt-1">
+              <span class="text-base font-bold text-sky-300">${stage !== null ? stage.toFixed(2) + ' ft' : '--'}</span>
+              <span class="text-[10px] text-slate-400">${g.flow ? Math.round(g.flow).toLocaleString() + ' cfs' : (floodRef ? 'Flood: ' + floodRef + ' ft' : 'Stage only')}</span>
+            </div>
+            <div class="relative h-24 mt-2 w-full">
+              <canvas id="corr-chart-${g.gageId}"></canvas>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      // Load 48h rising-water sparkline + flood stage line for each Guadalupe gauge
+      GUADALUPE_CORRIDOR_IDS.forEach(id => {
+        const g = allStreams.find(s => s.gageId === id);
+        if (g) loadCorridorMiniChart(g);
+      });
+    }
+
+    async function loadCorridorMiniChart(g) {
+      const canvas = document.getElementById(`corr-chart-${g.gageId}`);
+      if (!canvas) return;
+      try {
+        const json = await fetchHistoryDirect(g.gageId, 2);
+        const rows = (json.data || []).filter(r => r.value !== null && r.value !== undefined);
+        const pts = rows.map(r => ({ x: new Date(r.timestamp), y: r.value }));
+        const st = getThresholdState(g);
+
+        const annotations = {};
+        if (g.th1_direct) {
+          annotations.watch = {
+            type: 'line', yMin: g.th1_direct, yMax: g.th1_direct,
+            borderColor: '#fbbf24', borderWidth: 1, borderDash: [4, 4],
+            label: { display: true, content: `Watch ${g.th1_direct}ft`, position: 'start', backgroundColor: 'rgba(251,191,36,0.18)', color: '#fde68a', font: { size: 9 }, padding: 2 }
+          };
+        }
+        const floodLine = g.th3_direct || g.th2_direct;
+        if (floodLine) {
+          annotations.flood = {
+            type: 'line', yMin: floodLine, yMax: floodLine,
+            borderColor: '#f43f5e', borderWidth: 1.5, borderDash: [3, 3],
+            label: { display: true, content: `Flood ${floodLine}ft`, position: 'end', backgroundColor: 'rgba(244,63,94,0.22)', color: '#fda4af', font: { size: 9 }, padding: 2 }
+          };
+        }
+
+        const suggestedMax = floodLine ? floodLine * 1.08 : (g.th1_direct ? g.th1_direct * 1.1 : undefined);
+        corridorCharts[g.gageId] = new Chart(canvas.getContext('2d'), {
+          type: 'line',
+          data: {
+            datasets: [{
+              data: pts,
+              borderColor: st.color === '#34d399' ? '#38bdf8' : st.color,
+              backgroundColor: 'rgba(56,189,248,0.16)',
+              borderWidth: 1.8,
+              pointRadius: 0,
+              fill: true,
+              tension: 0.25
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  label: ctx => `${ctx.parsed.y.toFixed(2)} ft`
+                }
+              },
+              annotation: { annotations }
+            },
+            scales: {
+              x: {
+                type: 'time',
+                display: false
+              },
+              y: {
+                suggestedMin: 0,
+                suggestedMax,
+                ticks: { color: '#64748b', font: { size: 9 }, maxTicksLimit: 4 },
+                grid: { color: 'rgba(148,163,184,0.08)' }
+              }
+            }
+          }
+        });
+      } catch (err) {
+        console.error('Mini chart error for', g.gageId, err);
+      }
+    }
+
+
+    function renderMapMarkers() {
+      gaugeLayer.clearLayers();
+      
+
+      const streams = getFilteredStreams();
+      streams.forEach(g => {
+        if (!g.latitude || !g.longitude) return;
+        const st = getThresholdState(g);
+        const isAlma = g.gageId === '5138';
+        const isSC = g.region === 'santacruz';
+        const marker = L.circleMarker([g.latitude, g.longitude], {
+          radius: isAlma ? 10 : 7,
+          color: isAlma ? '#38bdf8' : isSC ? '#c084fc' : '#0f172a',
+          weight: isAlma ? 3 : 1.5,
+          fillColor: isSC ? '#a855f7' : st.color,
+          fillOpacity: 0.9
+        });
+        const stage = g.stage ?? g.value;
+        marker.bindTooltip(`<b>${g.name}</b><br/>Stage: ${stage !== null ? stage + ' ft' : '--'}${g.flow ? ' | Flow: ' + g.flow + ' cfs' : ''}`, { direction: 'top' });
+        marker.on('click', () => selectStation(g.gageId, false));
+        marker.addTo(gaugeLayer);
+      });
+
+      if (activeFilter === 'precip') {
+        allPrecip.forEach(p => {
+          if (!p.latitude || !p.longitude) return;
+          L.circleMarker([p.latitude, p.longitude], {
+            radius: 5, color: '#0284c7', weight: 1, fillColor: '#38bdf8', fillOpacity: 0.75
+          }).bindTooltip(`<b>Precip: ${p.name}</b><br/>${p.value ?? '--'} in`).addTo(gaugeLayer);
+        });
+      }
+
+      if (activeFilter === 'reservoirs') {
+        allReservoirs.forEach(r => {
+          if (!r.latitude || !r.longitude) return;
+          L.circleMarker([r.latitude, r.longitude], {
+            radius: 7, color: '#0ea5e9', weight: 2, fillColor: '#2563eb', fillOpacity: 0.85
+          }).bindTooltip(`<b>Reservoir: ${r.name}</b><br/>Storage/Elev: ${r.value ?? '--'}`).addTo(gaugeLayer);
+        });
+      }
+    }
+
+    async function toggleSantaCruzLayer() {
+      const checked = document.getElementById('toggleSantaCruz').checked;
+      if (checked && santaCruzStreams.length === 0) {
+        try {
+          const data = await fetchSantaCruzUsgsDirect();
+          santaCruzStreams = data.streams || [];
+        } catch (err) {
+          console.error('Santa Cruz USGS fetch failed:', err);
+        }
+      }
+      renderMapMarkers();
+      renderTable();
+      if (checked && santaCruzStreams.length > 0) {
+        map.setView([37.05, -122.02], 10);
+      } else {
+        map.setView([37.318, -121.895], 12);
+      }
+    }
+
+    function focusAlma() {
+      selectStation('5138', true);
+      
+}
+
+    async function selectStation(gageId, panMap = true) {
+      selectedGageId = gageId;
+      const g = allStreams.find(s => s.gageId === gageId) || santaCruzStreams.find(s => s.gageId === gageId);
+      if (!g) return;
+
+      renderCorridorHighlight();
+      if (panMap && g.latitude && g.longitude) {
+        map.flyTo([g.latitude, g.longitude], 14, { duration: 0.7 });
+      }
+
+      const st = getThresholdState(g);
+      const stage = g.stage ?? g.value;
+      document.getElementById('selWatershed').textContent = (g.watershed || 'South Bay') + ' Watershed';
+      document.getElementById('selName').textContent = g.name;
+      document.getElementById('selMeta').textContent = `Gage ID: ${g.gageId} • Updated: ${fmtTime(g.timestamp)}`;
+      const badge = document.getElementById('selStatusBadge');
+      badge.textContent = st.label;
+      badge.className = `px-2.5 py-1 rounded-full text-xs font-bold ${st.badgeClass}`;
+
+      document.getElementById('selStage').textContent = stage !== null ? `${stage.toFixed(2)} ft` : '-- ft';
+      document.getElementById('selFlow').textContent = g.flow !== null && g.flow !== undefined ? `${Math.round(g.flow).toLocaleString()} cfs` : 'Stage Only';
+      document.getElementById('selTh1').textContent = g.th1_direct ? `${g.th1_direct} ft` : 'N/A';
+
+      const thWrap = document.getElementById('thresholdBarWrap');
+      if (g.th1_direct && stage !== null) {
+        thWrap.classList.remove('hidden');
+        const maxRef = g.th4_direct || g.th3_direct || g.th1_direct * 1.3;
+        const pct = Math.min(100, Math.max(2, (stage / maxRef) * 100));
+        const bar = document.getElementById('thresholdBar');
+        bar.style.width = pct + '%';
+        bar.style.backgroundColor = st.color;
+        document.getElementById('thLabels').textContent =
+          `Watch: ${g.th1_direct} ft | Overtop: ${g.th2_direct ?? '--'} ft | Flood: ${g.th3_direct ?? '--'} ft`;
+        document.getElementById('selThresholdDesc').textContent = g.threshold1Desc || '';
+      } else {
+        thWrap.classList.add('hidden');
+      }
+
+      // If this station has a matching camera, offer/auto-sync if Alma
+      if (gageId === '5138') {
+        
+      } else if (gageId === '5108') {
+}
+
+      await loadHydrograph(g, currentDays);
+    }
+
+    function setRange(days) {
+      currentDays = days;
+      document.querySelectorAll('.rng-btn').forEach(b => {
+        const d = Number(b.dataset.days);
+        b.className = d === days
+          ? 'rng-btn px-2 py-1 rounded bg-sky-600 text-white'
+          : 'rng-btn px-2 py-1 rounded bg-storm-800 hover:bg-storm-700 text-slate-300';
+      });
+      const g = allStreams.find(s => s.gageId === selectedGageId) || santaCruzStreams.find(s => s.gageId === selectedGageId);
+      if (g) loadHydrograph(g, days);
+    }
+
+    async function loadHydrograph(g, days) {
+      try {
+        const histJson = await fetchHistoryDirect(g.gageId, days);
+        const rows = (histJson.data || []).filter(r => r.value !== null && r.value !== undefined);
+
+        const stagePts = rows.map(r => ({ x: new Date(r.timestamp), y: r.value }));
+        const flowPts = rows.filter(r => r.rating !== null && r.rating !== undefined).map(r => ({ x: new Date(r.timestamp), y: r.rating }));
+
+        let forecastPts = [];
+        if (g.hasForecast) {
+          try {
+            const fcJson = await fetchForecastDirect(g.gageId);
+            if (Array.isArray(fcJson.forecasts)) {
+              forecastPts = fcJson.forecasts.map(f => ({ x: new Date(f.timestamp), y: f.stage ?? f.value })).filter(p => p.y != null);
+            }
+          } catch (_) {}
+        }
+
+        const annotations = {};
+        if (g.th1_direct) {
+          annotations.th1 = {
+            type: 'line', yMin: g.th1_direct, yMax: g.th1_direct,
+            borderColor: '#fbbf24', borderWidth: 1.5, borderDash: [5, 5],
+            label: { display: true, content: `Watch ${g.th1_direct} ft`, position: 'start', backgroundColor: 'rgba(251,191,36,0.2)', color: '#fde68a', font: { size: 10 } }
+          };
+        }
+        if (g.th2_direct) {
+          annotations.th2 = {
+            type: 'line', yMin: g.th2_direct, yMax: g.th2_direct,
+            borderColor: '#f97316', borderWidth: 1.5, borderDash: [5, 5],
+            label: { display: true, content: `Overtop ${g.th2_direct} ft`, position: 'end', backgroundColor: 'rgba(249,115,22,0.2)', color: '#fdba74', font: { size: 10 } }
+          };
+        }
+        if (g.th3_direct) {
+          annotations.th3 = {
+            type: 'line', yMin: g.th3_direct, yMax: g.th3_direct,
+            borderColor: '#f43f5e', borderWidth: 2, borderDash: [3, 3],
+            label: { display: true, content: `Flood Stage ${g.th3_direct} ft`, position: 'center', backgroundColor: 'rgba(244,63,94,0.25)', color: '#fda4af', font: { size: 10 } }
+          };
+        }
+
+        const datasets = [
+          {
+            label: 'Stage (ft)',
+            data: stagePts,
+            borderColor: '#38bdf8',
+            backgroundColor: 'rgba(56,189,248,0.12)',
+            borderWidth: 2,
+            pointRadius: 0,
+            fill: true,
+            tension: 0.25,
+            yAxisID: 'y'
+          }
+        ];
+
+        if (flowPts.length > 0) {
+          datasets.push({
+            label: 'Flow (cfs)',
+            data: flowPts,
+            borderColor: '#a78bfa',
+            borderWidth: 1.5,
+            pointRadius: 0,
+            tension: 0.25,
+            yAxisID: 'y1'
+          });
+        }
+
+        if (forecastPts.length > 0) {
+          datasets.push({
+            label: 'Forecast Stage (ft)',
+            data: forecastPts,
+            borderColor: '#34d399',
+            borderDash: [4, 4],
+            borderWidth: 2,
+            pointRadius: 0,
+            yAxisID: 'y'
+          });
+        }
+
+        if (hydroChart) hydroChart.destroy();
+        const ctx = document.getElementById('hydroChart').getContext('2d');
+        hydroChart = new Chart(ctx, {
+          type: 'line',
+          data: { datasets },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+              legend: { labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 11 } } },
+              annotation: { annotations }
+            },
+            scales: {
+              x: {
+                type: 'time',
+                ticks: { color: '#94a3b8', maxTicksLimit: 7, font: { size: 10 } },
+                grid: { color: 'rgba(148,163,184,0.1)' }
+              },
+              y: {
+                position: 'left',
+                suggestedMin: 0,
+                suggestedMax: (g.th3_direct || g.th2_direct || g.th1_direct) ? (g.th3_direct || g.th2_direct || g.th1_direct) * 1.06 : undefined,
+                title: { display: true, text: 'Stage (ft)', color: '#38bdf8', font: { size: 11 } },
+                ticks: { color: '#94a3b8', font: { size: 10 } },
+                grid: { color: 'rgba(148,163,184,0.1)' }
+              },
+              y1: {
+                position: 'right',
+                display: flowPts.length > 0,
+                title: { display: true, text: 'Flow (cfs)', color: '#a78bfa', font: { size: 11 } },
+                ticks: { color: '#94a3b8', font: { size: 10 } },
+                grid: { drawOnChartArea: false }
+              }
+            }
+          }
+        });
+      } catch (err) {
+        console.error('Hydrograph error:', err);
+      }
+    }
+
+    // --- Station Table ---
+    function renderTable() {
+      const q = (document.getElementById('searchInput').value || '').toLowerCase();
+      const rows = getFilteredStreams().filter(g =>
+        !q || (g.name || '').toLowerCase().includes(q) || (g.gageId || '').toLowerCase().includes(q) || (g.watershed || '').toLowerCase().includes(q)
+      );
+      document.getElementById('tableCount').textContent = rows.length;
+      document.getElementById('stationTableBody').innerHTML = rows.map(g => {
+        const st = getThresholdState(g);
+        const stage = g.stage ?? g.value;
+        const isSel = g.gageId === selectedGageId;
+        return `
+          <tr onclick="selectStation('${g.gageId}', true)" class="cursor-pointer hover:bg-storm-800/80 ${isSel ? 'bg-sky-950/50' : ''}">
+            <td class="py-2 px-3 font-mono text-sky-300">${g.gageId}</td>
+            <td class="py-2 px-3 font-medium text-white">${g.name}</td>
+            <td class="py-2 px-3 text-slate-400">${g.watershed || '--'}</td>
+            <td class="py-2 px-3 font-semibold text-white">${stage !== null && stage !== undefined ? stage.toFixed(2) : '--'}</td>
+            <td class="py-2 px-3 text-slate-300">${g.flow !== null && g.flow !== undefined ? Math.round(g.flow).toLocaleString() : '--'}</td>
+            <td class="py-2 px-3 text-amber-300">${g.th1_direct ? g.th1_direct + ' ft' : '--'}</td>
+            <td class="py-2 px-3"><span class="px-2 py-0.5 rounded text-[11px] font-semibold ${st.badgeClass}">${st.label}</span></td>
+            <td class="py-2 px-3 text-slate-400">${fmtTime(g.timestamp)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    // Boot + 2-minute auto-refresh
+    refreshAll();
+    setInterval(refreshAll, 120000);
+  </script>
+</body>
+</html>

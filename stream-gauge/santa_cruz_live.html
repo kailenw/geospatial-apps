@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Santa Cruz Stream Gauge, Tide &amp; Surf Dashboard — San Lorenzo River</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            storm: {
+              950: '#070b14',
+              900: '#0d1424',
+              800: '#152036',
+              700: '#1f2e4d',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Chart.js + Date Adapter + Annotation Plugin -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .leaflet-container { background: #0b1120; }
+    .pulse-ring {
+      animation: pulseRing 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+    @keyframes pulseRing {
+      0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(168, 85, 247, 0.7); }
+      70% { transform: scale(1); box-shadow: 0 0 0 12px rgba(168, 85, 247, 0); }
+      100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(168, 85, 247, 0); }
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0d1424; }
+    ::-webkit-scrollbar-thumb { background: #2a3b5c; border-radius: 3px; }
+  </style>
+</head>
+<body class="bg-storm-950 text-slate-100 min-h-screen flex flex-col">
+
+  <!-- Top Header & San Lorenzo Live Banner -->
+  <header class="bg-storm-900 border-b border-slate-800 sticky top-0 z-30 shadow-lg">
+    <div class="max-w-[1680px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-purple-500/20 border border-purple-400/40 flex items-center justify-center text-purple-300">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg font-bold tracking-tight text-white flex items-center gap-2">
+            Santa Cruz Stream Gauge, Tide &amp; Surf Dashboard
+            <span class="text-[11px] font-semibold uppercase px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/30">NOAA NWPS &bull; CO-OPS &bull; NDBC</span>
+          </h1>
+          <p class="text-xs text-slate-400">San Lorenzo River Focus &bull; Santa Cruz County Creeks &bull; Harbor Tides &amp; Surf</p>
+        </div>
+      </div>
+
+      <!-- San Lorenzo Big Trees Quick-Status Pill -->
+      <div id="slrBanner" onclick="selectStation('BTEC1', true)" class="cursor-pointer flex items-center gap-3 px-3.5 py-2 rounded-xl bg-storm-800 border border-purple-500/40 hover:border-purple-400 transition">
+        <div class="w-2.5 h-2.5 rounded-full bg-purple-400 pulse-ring"></div>
+        <div>
+          <div class="text-[11px] uppercase tracking-wider text-purple-300 font-semibold">San Lorenzo @ Big Trees (BTEC1)</div>
+          <div class="text-sm font-bold text-white flex items-center gap-2">
+            <span id="slrStage">-- ft</span>
+            <span id="slrDelta" class="text-xs font-normal text-slate-300">Loading...</span>
+          </div>
+        </div>
+        <span id="slrBadge" class="text-xs font-semibold px-2 py-0.5 rounded bg-slate-700 text-slate-200">--</span>
+      </div>
+
+      <!-- Controls -->
+      <div class="flex items-center gap-2">
+        <span id="lastUpdated" class="text-xs text-slate-400 hidden sm:inline">Updating...</span>
+        <button onclick="refreshAll()" class="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+          </svg>
+          Refresh
+        </button>
+      </div>
+    </div>
+
+    <!-- Navigation & Filter Bar -->
+    <div class="max-w-[1680px] mx-auto px-4 pb-2.5 flex flex-wrap items-center gap-2 text-xs">
+      <a href="san_jose_live.html" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-600/20 border border-sky-400/50 hover:bg-sky-600/35 text-sky-200 font-medium transition">
+        💧 San Jose &amp; Guadalupe
+      </a>
+      <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-600 text-white font-semibold">
+        🌊 Santa Cruz &amp; San Lorenzo
+      </span>
+      <a href="sonoma_live.html" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-600/20 border border-emerald-400/50 hover:bg-emerald-600/35 text-emerald-200 font-medium transition">
+        🌲 Sonoma &amp; Russian River
+      </a>
+      <span class="text-slate-600 hidden sm:inline">|</span>
+      <a href="#tideSurfSection" class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-teal-500/15 border border-teal-400/40 text-teal-300 hover:bg-teal-500/25 font-medium">
+        🌊 Tides, Harbor &amp; Surf &darr;
+      </a>
+      <a href="#scWebcamsSection" class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-storm-800 border border-slate-700 text-slate-200 hover:border-purple-400/60 font-medium">
+        📷 Harbor &amp; Surf Cams &darr;
+      </a>
+    </div>
+  </header>
+
+  <!-- San Lorenzo & Santa Cruz Live Hydrograph Cards -->
+  <section class="max-w-[1680px] w-full mx-auto px-4 pt-3">
+    <div class="flex items-center justify-between mb-2">
+      <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">San Lorenzo River &amp; Santa Cruz County — Live Rising Water Graphs &amp; Flood Stage Lines</h2>
+      <span class="text-[11px] text-slate-500">Observed + NWS Forecast &bull; Click any graph to inspect</span>
+    </div>
+    <div id="scCorridorStrip" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
+  </section>
+
+  <!-- Main Workspace: Map (Left) + Selected Gauge & Full Hydrograph (Right) -->
+  <main class="max-w-[1680px] w-full mx-auto px-4 py-3 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- Map Column -->
+    <div class="lg:col-span-7 flex flex-col bg-storm-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl min-h-[480px]">
+      <div class="px-4 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-3 flex-wrap">
+          <span class="font-semibold text-slate-200">Santa Cruz &amp; Monterey Bay Map</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"></span>Normal</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span>Action</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>Flood</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-teal-400 inline-block"></span>Buoy / Harbor</span>
+        </div>
+        <select id="basemapSelect" onchange="switchBasemap(this.value)" class="bg-storm-800 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200">
+          <option value="esriDark">Esri Dark Gray</option>
+          <option value="esriTopo">Esri World Topo</option>
+          <option value="esriStreet">Esri World Street</option>
+          <option value="esriSat">Esri World Imagery</option>
+        </select>
+      </div>
+      <div id="map" class="flex-1 min-h-[440px] w-full"></div>
+    </div>
+
+    <!-- Inspector Column: Selected Gauge + Full Hydrograph -->
+    <div class="lg:col-span-5 flex flex-col gap-4">
+      <div class="bg-storm-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <div class="text-[11px] uppercase tracking-wider text-purple-300 font-semibold" id="selWatershed">San Lorenzo River</div>
+            <h3 class="text-base font-bold text-white" id="selName">San Lorenzo River (CA) at Big Trees</h3>
+            <div class="text-xs text-slate-400 mt-0.5" id="selMeta">NWPS ID: BTEC1</div>
+          </div>
+          <span id="selStatusBadge" class="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-800 text-slate-200">--</span>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 my-3">
+          <div class="bg-storm-800/80 border border-slate-700/70 rounded-xl p-2.5">
+            <div class="text-[11px] text-slate-400">Current Stage</div>
+            <div class="text-xl font-bold text-white" id="selStage">-- ft</div>
+          </div>
+          <div class="bg-storm-800/80 border border-slate-700/70 rounded-xl p-2.5">
+            <div class="text-[11px] text-slate-400">Discharge Flow</div>
+            <div class="text-xl font-bold text-purple-300" id="selFlow">-- cfs</div>
+          </div>
+          <div class="bg-storm-800/80 border border-slate-700/70 rounded-xl p-2.5">
+            <div class="text-[11px] text-slate-400">Forecast Peak</div>
+            <div class="text-xl font-bold text-emerald-300" id="selPeak">-- ft</div>
+          </div>
+        </div>
+
+        <div id="thresholdInfo" class="text-[11px] text-slate-400 bg-storm-800/50 rounded-lg px-3 py-2 border border-slate-800 hidden"></div>
+      </div>
+
+      <!-- Full Hydrograph + NWS Forecast -->
+      <div class="bg-storm-900 border border-slate-800 rounded-2xl p-4 shadow-xl flex-1 flex flex-col">
+        <div class="flex items-center justify-between gap-2 mb-2">
+          <h3 class="text-sm font-bold text-white">Observed &amp; NWS Forecast Hydrograph</h3>
+          <span class="text-[11px] text-slate-400">Stage (ft) &amp; Flow (cfs)</span>
+        </div>
+        <div class="relative flex-1 min-h-[260px]">
+          <canvas id="hydroChart"></canvas>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Tide, Harbor & Surf Report Section -->
+  <section id="tideSurfSection" class="max-w-[1680px] w-full mx-auto px-4 pb-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- Santa Cruz Tide Report (NOAA 9413745) -->
+    <div class="lg:col-span-6 bg-storm-900 border border-slate-800 rounded-2xl p-4 shadow-xl flex flex-col gap-3">
+      <div class="flex items-center justify-between">
+        <div>
+          <div class="text-[11px] uppercase tracking-wider text-teal-400 font-semibold">NOAA CO-OPS Station 9413745</div>
+          <h2 class="text-base font-bold text-white">Santa Cruz Tide Forecast (MLLW)</h2>
+        </div>
+        <span id="tideNowPill" class="px-2.5 py-1 rounded-full bg-teal-500/20 border border-teal-500/40 text-teal-300 text-xs font-bold">-- ft</span>
+      </div>
+
+      <div class="relative h-52">
+        <canvas id="tideChart"></canvas>
+      </div>
+
+      <div>
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">High &amp; Low Tides (Today &amp; Tomorrow)</h3>
+        <div id="tideHiLoGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs"></div>
+      </div>
+    </div>
+
+    <!-- Santa Cruz Harbor & Surf Report (NDBC Buoys + Open-Meteo Marine) -->
+    <div class="lg:col-span-6 bg-storm-900 border border-slate-800 rounded-2xl p-4 shadow-xl flex flex-col gap-3">
+      <div class="flex items-center justify-between">
+        <div>
+          <div class="text-[11px] uppercase tracking-wider text-sky-400 font-semibold">NDBC Buoys 46042 / 46236 &amp; Marine Forecast</div>
+          <h2 class="text-base font-bold text-white">Santa Cruz Harbor &amp; Surf Report</h2>
+        </div>
+        <span id="surfSummaryBadge" class="px-2.5 py-1 rounded-full bg-sky-500/20 border border-sky-500/40 text-sky-300 text-xs font-bold">--</span>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        <div class="bg-storm-800/80 border border-slate-700/70 rounded-xl p-2.5">
+          <div class="text-[11px] text-slate-400">Buoy Wave Height</div>
+          <div class="text-lg font-bold text-white" id="surfWave">-- ft</div>
+        </div>
+        <div class="bg-storm-800/80 border border-slate-700/70 rounded-xl p-2.5">
+          <div class="text-[11px] text-slate-400">Swell Period &amp; Dir</div>
+          <div class="text-lg font-bold text-sky-300" id="surfPeriod">-- s</div>
+        </div>
+        <div class="bg-storm-800/80 border border-slate-700/70 rounded-xl p-2.5">
+          <div class="text-[11px] text-slate-400">Harbor Wind / Gusts</div>
+          <div class="text-lg font-bold text-amber-300" id="surfWind">-- kts</div>
+        </div>
+        <div class="bg-storm-800/80 border border-slate-700/70 rounded-xl p-2.5">
+          <div class="text-[11px] text-slate-400">Water Temp</div>
+          <div class="text-base font-bold text-teal-300" id="surfWaterTemp">-- &deg;F</div>
+        </div>
+        <div class="bg-storm-800/80 border border-slate-700/70 rounded-xl p-2.5">
+          <div class="text-[11px] text-slate-400">Air Temp</div>
+          <div class="text-base font-bold text-slate-200" id="surfAirTemp">-- &deg;F</div>
+        </div>
+        <div class="bg-storm-800/80 border border-slate-700/70 rounded-xl p-2.5">
+          <div class="text-[11px] text-slate-400">Barometer</div>
+          <div class="text-base font-bold text-slate-200" id="surfPressure">-- hPa</div>
+        </div>
+      </div>
+
+      <div class="relative h-44">
+        <canvas id="surfChart"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- Santa Cruz Harbor & Surf Webcam Links -->
+  <section id="scWebcamsSection" class="max-w-[1680px] w-full mx-auto px-4 pb-8">
+    <div class="bg-storm-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
+      <h2 class="text-sm font-bold text-white mb-1">📷 Santa Cruz Harbor, Beach &amp; Surf Webcam Links</h2>
+      <p class="text-xs text-slate-400 mb-3">Direct links to official Santa Cruz Harbor, City Surf Cam, and coastal camera portals.</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+        <a href="https://www.santacruzharbor.org/" target="_blank" rel="noopener" class="rounded-xl p-3 bg-storm-800/80 border border-slate-700 hover:border-teal-400 transition flex flex-col justify-between gap-2">
+          <div>
+            <div class="text-[10px] font-mono text-teal-300">HARBOR ENTRANCE</div>
+            <div class="font-bold text-white mt-0.5">Santa Cruz Port District Harbor Cam</div>
+            <div class="text-slate-400 mt-1">Harbor entrance channel, dredging &amp; shoaling updates.</div>
+          </div>
+          <span class="text-teal-300 font-semibold">Open Harbor Portal &nearr;</span>
+        </a>
+        <a href="https://www.santacruzca.gov/services/surf-cam-tides-weather" target="_blank" rel="noopener" class="rounded-xl p-3 bg-storm-800/80 border border-slate-700 hover:border-sky-400 transition flex flex-col justify-between gap-2">
+          <div>
+            <div class="text-[10px] font-mono text-sky-300">COWELL BEACH &amp; WHARF</div>
+            <div class="font-bold text-white mt-0.5">City of Santa Cruz Surf Cam &amp; Weather</div>
+            <div class="text-slate-400 mt-1">Official municipal surf cam overlooking Cowell Beach &amp; Main Beach.</div>
+          </div>
+          <span class="text-sky-300 font-semibold">Open City Surf Cam &nearr;</span>
+        </a>
+        <a href="https://www.santacruz.org/webcams/" target="_blank" rel="noopener" class="rounded-xl p-3 bg-storm-800/80 border border-slate-700 hover:border-purple-400 transition flex flex-col justify-between gap-2">
+          <div>
+            <div class="text-[10px] font-mono text-purple-300">COUNTY DIRECTORY</div>
+            <div class="font-bold text-white mt-0.5">Visit Santa Cruz County Webcams</div>
+            <div class="text-slate-400 mt-1">Boardwalk, Capitola Wharf, Pleasure Point, and coastal views.</div>
+          </div>
+          <span class="text-purple-300 font-semibold">Open Webcam Directory &nearr;</span>
+        </a>
+        <a href="https://www.surfline.com/" target="_blank" rel="noopener" class="rounded-xl p-3 bg-storm-800/80 border border-slate-700 hover:border-amber-400 transition flex flex-col justify-between gap-2">
+          <div>
+            <div class="text-[10px] font-mono text-amber-300">STEAMER LANE / PLEASURE PT</div>
+            <div class="font-bold text-white mt-0.5">Surfline Santa Cruz Live Cams</div>
+            <div class="text-slate-400 mt-1">Live HD surf cams for Steamer Lane, Cowells, and The Hook.</div>
+          </div>
+          <span class="text-amber-300 font-semibold">Open Surfline &nearr;</span>
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    let scGauges = [];
+    let selectedLid = 'BTEC1';
+    let hydroChart = null;
+    let tideChart = null;
+    let surfChart = null;
+    let miniCharts = {};
+
+    const basemaps = {
+      esriDark: L.layerGroup([
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+          attribution: 'Tiles &copy; Esri', maxZoom: 16
+        }),
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
+          maxZoom: 16
+        })
+      ]),
+      esriTopo: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri', maxZoom: 19
+      }),
+      esriStreet: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri', maxZoom: 19
+      }),
+      esriSat: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri', maxZoom: 19
+      })
+    };
+
+    const map = L.map('map', {
+      center: [37.01, -121.99],
+      zoom: 11,
+      layers: [basemaps.esriDark]
+    });
+    const markerLayer = L.layerGroup().addTo(map);
+
+    function switchBasemap(key) {
+      Object.values(basemaps).forEach(l => map.removeLayer(l));
+      basemaps[key].addTo(map);
+    }
+
+    function getState(g) {
+      const s = g.stage;
+      if (s === null || s === undefined) return { label: 'No Data', color: '#64748b', badge: 'bg-slate-700 text-slate-300' };
+      if (g.th3_direct && s >= g.th3_direct) return { label: 'Moderate Flood', color: '#f43f5e', badge: 'bg-rose-500/20 text-rose-300 border border-rose-500/40' };
+      if (g.th2_direct && s >= g.th2_direct) return { label: 'Minor Flood', color: '#f97316', badge: 'bg-orange-500/20 text-orange-300 border border-orange-500/40' };
+      if (g.th1_direct && s >= g.th1_direct) return { label: 'Action Stage', color: '#fbbf24', badge: 'bg-amber-500/20 text-amber-300 border border-amber-500/40' };
+      return { label: 'Normal', color: '#34d399', badge: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' };
+    }
+
+    function degToCompass(deg) {
+      if (deg === null || deg === undefined) return '--';
+      const dirs = ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+      return dirs[Math.round(deg / 22.5) % 16];
+    }
+
+
+    const NWPS_API = 'https://api.water.noaa.gov/nwps/v1';
+    const COOPS_API = 'https://api.tidesandcurrents.noaa.gov/api/prod/datagetter';
+    const OPEN_METEO_MARINE = 'https://marine-api.open-meteo.com/v1/marine';
+    const SC_NWPS_LIDS = {
+      BTEC1: { watershed: 'San Lorenzo River', corridorOrder: 1, action: 14.0, minor: 16.5, moderate: 19.5, major: 21.76 },
+      SOQC1: { watershed: 'Soquel Creek', corridorOrder: 2, action: null, minor: null, moderate: null, major: null },
+      XAPC1: { watershed: 'Aptos Creek', corridorOrder: 3, action: null, minor: null, moderate: null, major: null },
+      CCFC1: { watershed: 'Corralitos / Pajaro', corridorOrder: 4, action: null, minor: null, moderate: null, major: null },
+      PAJC1: { watershed: 'Pajaro River', corridorOrder: 5, action: null, minor: null, moderate: null, major: null },
+      WSXC1: { watershed: 'Salsipuedes Creek', corridorOrder: 6, action: null, minor: null, moderate: null, major: null },
+      WSVC1: { watershed: 'Watsonville Slough', corridorOrder: 7, action: null, minor: null, moderate: null, major: null },
+      BFCC1: { watershed: 'Bodfish Creek', corridorOrder: 8, action: null, minor: null, moderate: null, major: null }
+    };
+
+    async function fetchScGaugesDirect() {
+      const url = `${NWPS_API}/gauges?bbox.xmin=-122.35&bbox.ymin=36.85&bbox.xmax=-121.65&bbox.ymax=37.25&srid=EPSG_4326`;
+      const res = await fetch(url);
+      const data = await res.json();
+      const gauges = [];
+      for (const g of (data.gauges || [])) {
+        const lid = g.lid;
+        if (!SC_NWPS_LIDS[lid]) continue;
+        const meta = SC_NWPS_LIDS[lid];
+        const obs = g.status?.observed || {};
+        const fc = g.status?.forecast || {};
+        let stage = obs.primary;
+        if (stage == null || stage <= -900) stage = null;
+        const flowKcfs = obs.secondary;
+        const flow = (flowKcfs != null && flowKcfs > -900) ? Math.round(flowKcfs * 1000 * 10) / 10 : null;
+        let fcStage = fc.primary;
+        if (fcStage == null || fcStage <= -900) fcStage = null;
+        gauges.push({
+          gageId: lid,
+          usgsId: g.usgsId,
+          name: g.name,
+          latitude: g.latitude,
+          longitude: g.longitude,
+          watershed: meta.watershed,
+          corridorOrder: meta.corridorOrder,
+          stage,
+          flow,
+          forecastPeakStage: fcStage,
+          forecastPeakTime: fc.validTime,
+          timestamp: obs.validTime,
+          floodCategory: obs.floodCategory,
+          th1_direct: meta.action,
+          th2_direct: meta.minor,
+          th3_direct: meta.moderate,
+          th4_direct: meta.major,
+          hasForecast: lid === 'BTEC1'
+        });
+      }
+      gauges.sort((a, b) => a.corridorOrder - b.corridorOrder);
+      return { streams: gauges, count: gauges.length };
+    }
+
+    async function fetchNwpsHistoryDirect(lid) {
+      const url = `${NWPS_API}/gauges/${encodeURIComponent(lid)}/stageflow`;
+      const res = await fetch(url);
+      const d = await res.json();
+      const obs = [];
+      for (const pt of (d.observed?.data || [])) {
+        const val = pt.primary;
+        const sec = pt.secondary;
+        if (val == null || val <= -900) continue;
+        obs.push({
+          timestamp: pt.validTime,
+          value: val,
+          rating: (sec != null && sec > -900) ? Math.round(sec * 1000 * 10) / 10 : null
+        });
+      }
+      const fc = [];
+      for (const pt of (d.forecast?.data || [])) {
+        const val = pt.primary;
+        if (val == null || val <= -900) continue;
+        fc.push({ timestamp: pt.validTime, value: val });
+      }
+      return { gageId: lid, observed: obs, forecast: fc };
+    }
+
+    async function fetchScTidesDirect() {
+      const now = new Date();
+      const tom = new Date(now.getTime() + 86400000);
+      const yyyymmdd = d => `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+      const begin = yyyymmdd(now);
+      const end = yyyymmdd(tom);
+      const hiloUrl = `${COOPS_API}?begin_date=${begin}&end_date=${end}&station=9413745&product=predictions&datum=MLLW&time_zone=lst_ldt&units=english&interval=hilo&format=json`;
+      const curveUrl = `${COOPS_API}?begin_date=${begin}&end_date=${end}&station=9413745&product=predictions&datum=MLLW&time_zone=lst_ldt&units=english&interval=6&format=json`;
+      const [hRes, cRes] = await Promise.all([fetch(hiloUrl), fetch(curveUrl)]);
+      const [hJson, cJson] = await Promise.all([hRes.json(), cRes.json()]);
+      return {
+        stationId: '9413745',
+        stationName: 'Santa Cruz, Monterey Bay, CA',
+        datum: 'MLLW (ft)',
+        hilo: hJson.predictions || [],
+        curve: cJson.predictions || []
+      };
+    }
+
+    async function fetchScSurfDirect() {
+      const url = `${OPEN_METEO_MARINE}?latitude=36.95&longitude=-122.02&current=wave_height,wave_direction,wave_period,swell_wave_height,swell_wave_period,swell_wave_direction&hourly=wave_height,swell_wave_height,swell_wave_period&length_unit=imperial&timezone=America%2FLos_Angeles&forecast_days=2`;
+      const res = await fetch(url);
+      const marine = await res.json();
+      return { buoy46042: null, buoy46236: null, marine };
+    }
+
+    async function refreshAll() {
+      document.getElementById('lastUpdated').textContent = 'Refreshing...';
+      try {
+        const [gData, tData, sData] = await Promise.all([fetchScGaugesDirect(), fetchScTidesDirect(), fetchScSurfDirect()]);
+
+        scGauges = gData.streams || [];
+        updateSlrBanner();
+        renderCorridorCards();
+        renderMap();
+        selectStation(selectedLid, false);
+        renderTides(tData);
+        renderSurf(sData);
+
+        document.getElementById('lastUpdated').textContent = 'Updated ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      } catch (err) {
+        console.error(err);
+        document.getElementById('lastUpdated').textContent = 'Update error';
+      }
+    }
+
+    function updateSlrBanner() {
+      const btec = scGauges.find(g => g.gageId === 'BTEC1');
+      if (!btec) return;
+      const st = getState(btec);
+      document.getElementById('slrStage').textContent = btec.stage !== null ? `${btec.stage.toFixed(2)} ft` : '-- ft';
+      if (btec.th1_direct && btec.stage !== null) {
+        const diff = (btec.th1_direct - btec.stage).toFixed(2);
+        document.getElementById('slrDelta').textContent = diff > 0
+          ? `(${diff} ft below Action ${btec.th1_direct} ft • Flood ${btec.th2_direct} ft)`
+          : `(${Math.abs(diff)} ft ABOVE Action!)`;
+      }
+      const badge = document.getElementById('slrBadge');
+      badge.textContent = st.label;
+      badge.className = `text-xs font-semibold px-2 py-0.5 rounded ${st.badge}`;
+    }
+
+    function renderCorridorCards() {
+      const el = document.getElementById('scCorridorStrip');
+      Object.values(miniCharts).forEach(c => c.destroy());
+      miniCharts = {};
+
+      el.innerHTML = scGauges.map(g => {
+        const st = getState(g);
+        const isMain = g.gageId === 'BTEC1';
+        const isSel = g.gageId === selectedLid;
+        return `
+          <div id="sc-card-${g.gageId}" onclick="selectStation('${g.gageId}', true)"
+               class="cursor-pointer rounded-xl p-3 border transition flex flex-col ${isSel ? 'bg-purple-950/60 border-purple-400 ring-1 ring-purple-400/50' : isMain ? 'bg-storm-800 border-purple-500/40 hover:border-purple-400' : 'bg-storm-900 border-slate-800 hover:border-slate-600'}">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-[10px] font-mono text-slate-400">${g.gageId}${isMain ? ' ★ SAN LORENZO' : ''}</span>
+              <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded ${st.badge}">${st.label}</span>
+            </div>
+            <div class="text-xs font-semibold text-white truncate mt-0.5" title="${g.name}">${g.name}</div>
+            <div class="flex items-baseline justify-between mt-1">
+              <span class="text-base font-bold text-purple-300">${g.stage !== null ? g.stage.toFixed(2) + ' ft' : '--'}</span>
+              <span class="text-[10px] text-slate-400">${g.flow ? Math.round(g.flow).toLocaleString() + ' cfs' : ''}</span>
+            </div>
+            <div class="relative h-24 mt-2 w-full">
+              <canvas id="sc-mini-${g.gageId}"></canvas>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      scGauges.forEach(g => loadMiniChart(g));
+    }
+
+    async function loadMiniChart(g, attempt = 0) {
+      const canvas = document.getElementById(`sc-mini-${g.gageId}`);
+      if (!canvas) return;
+      try {
+        const json = await fetchNwpsHistoryDirect(g.gageId);
+        const cutoff = Date.now() - 48 * 3600 * 1000;
+        const obsPts = (json.observed || []).filter(p => new Date(p.timestamp).getTime() >= cutoff).map(p => ({ x: new Date(p.timestamp), y: p.value }));
+        const fcPts = (json.forecast || []).slice(0, 48).map(p => ({ x: new Date(p.timestamp), y: p.value }));
+
+        const annotations = {};
+        if (g.th1_direct) {
+          annotations.action = {
+            type: 'line', yMin: g.th1_direct, yMax: g.th1_direct,
+            borderColor: '#fbbf24', borderWidth: 1, borderDash: [4, 4],
+            label: { display: true, content: `Action ${g.th1_direct}ft`, position: 'start', backgroundColor: 'rgba(251,191,36,0.2)', color: '#fde68a', font: { size: 9 }, padding: 2 }
+          };
+        }
+        if (g.th2_direct) {
+          annotations.flood = {
+            type: 'line', yMin: g.th2_direct, yMax: g.th2_direct,
+            borderColor: '#f43f5e', borderWidth: 1.5, borderDash: [3, 3],
+            label: { display: true, content: `Flood ${g.th2_direct}ft`, position: 'end', backgroundColor: 'rgba(244,63,94,0.22)', color: '#fda4af', font: { size: 9 }, padding: 2 }
+          };
+        }
+
+        const datasets = [{
+          data: obsPts,
+          borderColor: '#c084fc',
+          backgroundColor: 'rgba(192,132,252,0.16)',
+          borderWidth: 1.8,
+          pointRadius: 0,
+          fill: true,
+          tension: 0.25
+        }];
+        if (fcPts.length > 0) {
+          datasets.push({
+            data: fcPts,
+            borderColor: '#34d399',
+            borderDash: [3, 3],
+            borderWidth: 1.5,
+            pointRadius: 0,
+            tension: 0.25
+          });
+        }
+
+        miniCharts[g.gageId] = new Chart(canvas.getContext('2d'), {
+          type: 'line',
+          data: { datasets },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            plugins: { legend: { display: false }, annotation: { annotations } },
+            scales: {
+              x: { type: 'time', display: false },
+              y: {
+                suggestedMin: 0,
+                suggestedMax: g.th2_direct ? g.th2_direct * 1.08 : undefined,
+                ticks: { color: '#64748b', font: { size: 9 }, maxTicksLimit: 4 },
+                grid: { color: 'rgba(148,163,184,0.08)' }
+              }
+            }
+          }
+        });
+      } catch (_) {
+        if (attempt < 2) {
+          setTimeout(() => loadMiniChart(g, attempt + 1), 500 * (attempt + 1));
+        }
+      }
+    }
+
+    function renderMap() {
+      markerLayer.clearLayers();
+      scGauges.forEach(g => {
+        if (!g.latitude || !g.longitude) return;
+        const st = getState(g);
+        const isMain = g.gageId === 'BTEC1';
+        const m = L.circleMarker([g.latitude, g.longitude], {
+          radius: isMain ? 10 : 7,
+          color: isMain ? '#c084fc' : '#0f172a',
+          weight: isMain ? 3 : 1.5,
+          fillColor: st.color,
+          fillOpacity: 0.9
+        });
+        m.bindTooltip(`<b>${g.name}</b><br/>Stage: ${g.stage ?? '--'} ft${g.flow ? ' | ' + Math.round(g.flow) + ' cfs' : ''}`, { direction: 'top' });
+        m.on('click', () => selectStation(g.gageId, false));
+        m.addTo(markerLayer);
+      });
+
+      // Add Santa Cruz Harbor & Steamer Lane markers
+      L.circleMarker([36.961, -122.002], { radius: 7, color: '#2dd4bf', weight: 2, fillColor: '#0d9488', fillOpacity: 0.9 })
+        .bindTooltip('<b>Santa Cruz Harbor</b><br/>NOAA Tide Station 9413745').addTo(markerLayer);
+      L.circleMarker([36.951, -122.024], { radius: 6, color: '#38bdf8', weight: 2, fillColor: '#0284c7', fillOpacity: 0.9 })
+        .bindTooltip('<b>Steamer Lane / Cowell Beach</b><br/>Surf &amp; Swell Zone').addTo(markerLayer);
+    }
+
+    async function selectStation(lid, pan = true) {
+      selectedLid = lid;
+      const g = scGauges.find(x => x.gageId === lid);
+      if (!g) return;
+
+      scGauges.forEach(x => {
+        const c = document.getElementById(`sc-card-${x.gageId}`);
+        if (!c) return;
+        const isSel = x.gageId === lid;
+        const isMain = x.gageId === 'BTEC1';
+        c.className = `cursor-pointer rounded-xl p-3 border transition flex flex-col ${
+          isSel ? 'bg-purple-950/60 border-purple-400 ring-1 ring-purple-400/50'
+          : isMain ? 'bg-storm-800 border-purple-500/40 hover:border-purple-400'
+          : 'bg-storm-900 border-slate-800 hover:border-slate-600'
+        }`;
+      });
+
+      if (pan && g.latitude && g.longitude) {
+        map.flyTo([g.latitude, g.longitude], 13, { duration: 0.7 });
+      }
+
+      const st = getState(g);
+      document.getElementById('selWatershed').textContent = g.watershed;
+      document.getElementById('selName').textContent = g.name;
+      document.getElementById('selMeta').textContent = `NWPS: ${g.gageId}${g.usgsId ? ' • USGS: ' + g.usgsId : ''}`;
+      const badge = document.getElementById('selStatusBadge');
+      badge.textContent = st.label;
+      badge.className = `px-2.5 py-1 rounded-full text-xs font-bold ${st.badge}`;
+
+      document.getElementById('selStage').textContent = g.stage !== null ? `${g.stage.toFixed(2)} ft` : '-- ft';
+      document.getElementById('selFlow').textContent = g.flow !== null ? `${Math.round(g.flow).toLocaleString()} cfs` : 'Stage Only';
+      document.getElementById('selPeak').textContent = g.forecastPeakStage !== null ? `${g.forecastPeakStage.toFixed(2)} ft` : 'N/A';
+
+      const thInfo = document.getElementById('thresholdInfo');
+      if (g.th1_direct) {
+        thInfo.classList.remove('hidden');
+        thInfo.textContent = `NWS Flood Thresholds — Action: ${g.th1_direct} ft | Minor Flood: ${g.th2_direct} ft | Moderate: ${g.th3_direct} ft | Major: ${g.th4_direct} ft`;
+      } else {
+        thInfo.classList.add('hidden');
+      }
+
+      try {
+        const json = await fetchNwpsHistoryDirect(lid);
+        const obsPts = (json.observed || []).map(p => ({ x: new Date(p.timestamp), y: p.value }));
+        const flowPts = (json.observed || []).filter(p => p.rating !== null).map(p => ({ x: new Date(p.timestamp), y: p.rating }));
+        const fcPts = (json.forecast || []).map(p => ({ x: new Date(p.timestamp), y: p.value }));
+
+        const annotations = {};
+        if (g.th1_direct) {
+          annotations.th1 = { type: 'line', yMin: g.th1_direct, yMax: g.th1_direct, borderColor: '#fbbf24', borderWidth: 1.5, borderDash: [5, 5], label: { display: true, content: `Action ${g.th1_direct} ft`, position: 'start', backgroundColor: 'rgba(251,191,36,0.2)', color: '#fde68a', font: { size: 10 } } };
+        }
+        if (g.th2_direct) {
+          annotations.th2 = { type: 'line', yMin: g.th2_direct, yMax: g.th2_direct, borderColor: '#f43f5e', borderWidth: 2, borderDash: [3, 3], label: { display: true, content: `Minor Flood ${g.th2_direct} ft`, position: 'end', backgroundColor: 'rgba(244,63,94,0.25)', color: '#fda4af', font: { size: 10 } } };
+        }
+
+        const datasets = [{
+          label: 'Observed Stage (ft)', data: obsPts, borderColor: '#c084fc', backgroundColor: 'rgba(192,132,252,0.14)', borderWidth: 2, pointRadius: 0, fill: true, tension: 0.25, yAxisID: 'y'
+        }];
+        if (fcPts.length > 0) {
+          datasets.push({ label: 'NWS Forecast (ft)', data: fcPts, borderColor: '#34d399', borderDash: [4, 4], borderWidth: 2, pointRadius: 0, yAxisID: 'y' });
+        }
+        if (flowPts.length > 0) {
+          datasets.push({ label: 'Flow (cfs)', data: flowPts, borderColor: '#38bdf8', borderWidth: 1.5, pointRadius: 0, tension: 0.25, yAxisID: 'y1' });
+        }
+
+        if (hydroChart) hydroChart.destroy();
+        hydroChart = new Chart(document.getElementById('hydroChart').getContext('2d'), {
+          type: 'line',
+          data: { datasets },
+          options: {
+            responsive: true, maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: { legend: { labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 11 } } }, annotation: { annotations } },
+            scales: {
+              x: { type: 'time', ticks: { color: '#94a3b8', maxTicksLimit: 7, font: { size: 10 } }, grid: { color: 'rgba(148,163,184,0.1)' } },
+              y: { position: 'left', suggestedMin: 0, suggestedMax: g.th2_direct ? g.th2_direct * 1.06 : undefined, title: { display: true, text: 'Stage (ft)', color: '#c084fc', font: { size: 11 } }, ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(148,163,184,0.1)' } },
+              y1: { position: 'right', display: flowPts.length > 0, title: { display: true, text: 'Flow (cfs)', color: '#38bdf8', font: { size: 11 } }, ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { drawOnChartArea: false } }
+            }
+          }
+        });
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    function renderTides(tData) {
+      let curve = (tData.curve || []).map(p => ({ x: new Date(p.t.replace(' ', 'T')), y: parseFloat(p.v) }));
+      const hilo = tData.hilo || [];
+      if (curve.length === 0 && hilo.length >= 2) {
+        // Cosine interpolation between exact NOAA 9413745 High/Low predictions
+        const pts = hilo.map(h => ({ t: new Date(h.t.replace(' ', 'T')).getTime(), v: parseFloat(h.v) }));
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i], b = pts[i + 1];
+          const steps = 24;
+          for (let s = 0; s < steps; s++) {
+            const frac = s / steps;
+            const mu = (1 - Math.cos(frac * Math.PI)) / 2;
+            curve.push({ x: new Date(a.t + (b.t - a.t) * frac), y: a.v * (1 - mu) + b.v * mu });
+          }
+        }
+        const last = pts[pts.length - 1];
+        curve.push({ x: new Date(last.t), y: last.v });
+      }
+      const now = new Date();
+      // Find closest tide point to now
+      let closest = curve[0];
+      let minDiff = Infinity;
+      curve.forEach(p => {
+        const d = Math.abs(p.x - now);
+        if (d < minDiff) { minDiff = d; closest = p; }
+      });
+      if (closest) {
+        document.getElementById('tideNowPill').textContent = `Now: ${closest.y.toFixed(2)} ft MLLW`;
+      }
+
+      if (tideChart) tideChart.destroy();
+      tideChart = new Chart(document.getElementById('tideChart').getContext('2d'), {
+        type: 'line',
+        data: {
+          datasets: [{
+            label: 'Tide Height (ft MLLW)', data: curve, borderColor: '#2dd4bf', backgroundColor: 'rgba(45,212,191,0.15)', borderWidth: 2, pointRadius: 0, fill: true, tension: 0.35
+          }]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            annotation: {
+              annotations: {
+                nowLine: { type: 'line', xMin: now, xMax: now, borderColor: '#f8fafc', borderWidth: 1.5, borderDash: [4, 4], label: { display: true, content: 'Now', position: 'start', backgroundColor: 'rgba(15,23,42,0.8)', color: '#f8fafc', font: { size: 10 } } }
+              }
+            }
+          },
+          scales: {
+            x: { type: 'time', ticks: { color: '#94a3b8', maxTicksLimit: 8, font: { size: 10 } }, grid: { color: 'rgba(148,163,184,0.08)' } },
+            y: { title: { display: true, text: 'ft (MLLW)', color: '#2dd4bf', font: { size: 10 } }, ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(148,163,184,0.08)' } }
+          }
+        }
+      });
+
+      document.getElementById('tideHiLoGrid').innerHTML = hilo.map(h => {
+        const isHigh = h.type === 'H';
+        const d = new Date(h.t.replace(' ', 'T'));
+        const timeStr = d.toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+        return `
+          <div class="rounded-lg p-2 border ${isHigh ? 'bg-teal-950/40 border-teal-500/40' : 'bg-storm-800/70 border-slate-700'}">
+            <div class="text-[10px] font-bold ${isHigh ? 'text-teal-300' : 'text-slate-400'}">${isHigh ? '▲ HIGH TIDE' : '▼ LOW TIDE'}</div>
+            <div class="text-sm font-bold text-white mt-0.5">${parseFloat(h.v).toFixed(2)} ft</div>
+            <div class="text-[10px] text-slate-400">${timeStr}</div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderSurf(sData) {
+      const b = sData.buoy46042 || sData.buoy46236 || {};
+      const mCur = sData.marine?.current || {};
+      const wave = b.waveHeightFt ?? mCur.wave_height;
+      const period = b.dominantPeriodSec ?? mCur.swell_wave_period ?? mCur.wave_period;
+      const dir = b.meanWaveDirDeg ?? mCur.swell_wave_direction ?? mCur.wave_direction;
+
+      document.getElementById('surfWave').textContent = wave != null ? `${wave} ft` : '-- ft';
+      document.getElementById('surfPeriod').textContent = period != null ? `${period}s ${degToCompass(dir)}` : '--';
+      document.getElementById('surfWind').textContent = b.windSpeedKts != null ? `${b.windSpeedKts} / ${b.windGustKts ?? '--'} kts` : '-- kts';
+      document.getElementById('surfWaterTemp').textContent = b.waterTempF != null ? `${b.waterTempF} °F` : '-- °F';
+      document.getElementById('surfAirTemp').textContent = b.airTempF != null ? `${b.airTempF} °F` : '-- °F';
+      document.getElementById('surfPressure').textContent = b.pressureHpa != null ? `${b.pressureHpa} hPa` : '-- hPa';
+      document.getElementById('surfSummaryBadge').textContent = wave != null ? `${wave} ft @ ${period ?? '--'}s` : 'Live';
+
+      const hourly = sData.marine?.hourly || {};
+      const times = hourly.time || [];
+      const swellH = (hourly.swell_wave_height || []).map((v, i) => ({ x: new Date(times[i]), y: v }));
+      const totalH = (hourly.wave_height || []).map((v, i) => ({ x: new Date(times[i]), y: v }));
+
+      if (surfChart) surfChart.destroy();
+      surfChart = new Chart(document.getElementById('surfChart').getContext('2d'), {
+        type: 'line',
+        data: {
+          datasets: [
+            { label: 'Total Wave (ft)', data: totalH, borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,0.14)', borderWidth: 2, pointRadius: 0, fill: true, tension: 0.3 },
+            { label: 'Swell (ft)', data: swellH, borderColor: '#a78bfa', borderWidth: 1.5, borderDash: [4, 4], pointRadius: 0, tension: 0.3 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 10 } } } },
+          scales: {
+            x: { type: 'time', ticks: { color: '#94a3b8', maxTicksLimit: 7, font: { size: 10 } }, grid: { color: 'rgba(148,163,184,0.08)' } },
+            y: { suggestedMin: 0, title: { display: true, text: 'Wave Height (ft)', color: '#38bdf8', font: { size: 10 } }, ticks: { color: '#94a3b8', font: { size: 10 } }, grid: { color: 'rgba(148,163,184,0.08)' } }
+          }
+        }
+      });
+    }
+
+    refreshAll();
+    setInterval(refreshAll, 180000);
+  </script>
+</body>
+</html>
