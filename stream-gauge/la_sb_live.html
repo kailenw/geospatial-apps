@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Los Angeles, Ventura &amp; Santa Barbara Stream Gauge Dashboard — USGS Live</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            storm: {
+              950: '#070b14',
+              900: '#0d1424',
+              800: '#152036',
+              700: '#1f2e4d',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Chart.js + Date Adapter + Annotation Plugin -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .leaflet-container { background: #0b1120; }
+    .pulse-ring {
+      animation: pulseRing 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+    @keyframes pulseRing {
+      0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.7); }
+      70% { transform: scale(1); box-shadow: 0 0 0 12px rgba(245, 158, 11, 0); }
+      100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: #0d1424; }
+    ::-webkit-scrollbar-thumb { background: #2a3b5c; border-radius: 3px; }
+  </style>
+</head>
+<body class="bg-storm-950 text-slate-100 min-h-screen flex flex-col">
+
+  <!-- Top Header & LA River Quick-Status Banner -->
+  <header class="bg-storm-900 border-b border-slate-800 sticky top-0 z-30 shadow-lg">
+    <div class="max-w-[1680px] mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 15a4 4 0 004 4h9a5 5 0 10-.1-9.999 5.002 5.002 0 10-9.78 2.096A4.001 4.001 0 003 15z"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg font-bold tracking-tight text-white flex items-center gap-2">
+            LA, Ventura &amp; Santa Barbara Stream Gauge Dashboard
+            <span class="text-[11px] font-semibold uppercase px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">USGS Live &bull; SoCal</span>
+          </h1>
+          <p class="text-xs text-slate-400">Los Angeles River &bull; San Gabriel &bull; Ventura &amp; Sespe &bull; Santa Barbara &amp; Goleta Creeks</p>
+        </div>
+      </div>
+
+      <!-- Sepulveda Dam Quick-Status Pill -->
+      <div id="laBanner" onclick="selectStation('11092450', true)" class="cursor-pointer flex items-center gap-3 px-3.5 py-2 rounded-xl bg-storm-800 border border-amber-500/40 hover:border-amber-400 transition">
+        <div class="w-2.5 h-2.5 rounded-full bg-amber-400 pulse-ring"></div>
+        <div>
+          <div class="text-[11px] uppercase tracking-wider text-amber-300 font-semibold">LA River @ Sepulveda Dam (11092450)</div>
+          <div class="text-sm font-bold text-white flex items-center gap-2">
+            <span id="laStage">-- ft</span>
+            <span id="laFlow" class="text-xs font-normal text-slate-300">Loading...</span>
+          </div>
+        </div>
+        <span id="laBadge" class="text-xs font-semibold px-2 py-0.5 rounded bg-slate-700 text-slate-200">--</span>
+      </div>
+
+      <!-- Controls -->
+      <div class="flex items-center gap-2">
+        <span id="lastUpdated" class="text-xs text-slate-400 hidden sm:inline">Updating...</span>
+        <button onclick="refreshAll()" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-semibold flex items-center gap-1.5 transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+          </svg>
+          Refresh
+        </button>
+      </div>
+    </div>
+
+    <!-- Navigation Bar Linking All 4 Dashboards -->
+    <div class="max-w-[1680px] mx-auto px-4 pb-2.5 flex flex-wrap items-center gap-2 text-xs">
+      <a href="san_jose_live.html" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-600/20 border border-sky-400/50 hover:bg-sky-600/35 text-sky-200 font-medium transition">
+        💧 San Jose &amp; Guadalupe
+      </a>
+      <a href="santa_cruz_live.html" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-600/20 border border-purple-400/50 hover:bg-purple-600/35 text-purple-200 font-medium transition">
+        🌊 Santa Cruz &amp; San Lorenzo
+      </a>
+      <a href="sonoma_live.html" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-600/20 border border-emerald-400/50 hover:bg-emerald-600/35 text-emerald-200 font-medium transition">
+        🌲 Sonoma &amp; Russian River
+      </a>
+      <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-600 text-white font-semibold">
+        🌴 LA &amp; Santa Barbara
+      </span>
+      <span class="text-slate-600 hidden sm:inline">|</span>
+      <button onclick="setCountyFilter('all')" id="cnt-all" class="cnt-btn px-2.5 py-1 rounded-full bg-amber-600/30 text-amber-200 border border-amber-500/50 font-medium">All Counties</button>
+      <button onclick="setCountyFilter('Los Angeles')" id="cnt-Los Angeles" class="cnt-btn px-2.5 py-1 rounded-full bg-storm-800 hover:bg-storm-700 text-slate-200 border border-slate-700">Los Angeles</button>
+      <button onclick="setCountyFilter('Ventura')" id="cnt-Ventura" class="cnt-btn px-2.5 py-1 rounded-full bg-storm-800 hover:bg-storm-700 text-slate-200 border border-slate-700">Ventura</button>
+      <button onclick="setCountyFilter('Santa Barbara')" id="cnt-Santa Barbara" class="cnt-btn px-2.5 py-1 rounded-full bg-storm-800 hover:bg-storm-700 text-slate-200 border border-slate-700">Santa Barbara</button>
+    </div>
+  </header>
+
+  <!-- Key SoCal Corridor Mini-Hydrograph Cards -->
+  <section class="max-w-[1680px] w-full mx-auto px-4 pt-3">
+    <div class="flex items-center justify-between mb-2">
+      <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Key LA, Ventura &amp; Santa Barbara USGS Gauges — 48h Stage Hydrographs</h2>
+      <span class="text-[11px] text-slate-500">USGS Instantaneous Values &bull; Click any graph to inspect</span>
+    </div>
+    <div id="corridorStrip" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"></div>
+  </section>
+
+  <!-- Main Workspace: Map (Left) + Selected Gauge & Full Hydrograph (Right) -->
+  <main class="max-w-[1680px] w-full mx-auto px-4 py-3 grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1">
+
+    <!-- Map Column -->
+    <div class="lg:col-span-7 flex flex-col bg-storm-900 border border-slate-800 rounded-2xl overflow-hidden shadow-xl min-h-[480px]">
+      <div class="px-4 py-2.5 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-3 flex-wrap">
+          <span class="font-semibold text-slate-200">Southern California USGS Stream Gauges</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-emerald-400 inline-block"></span>Normal</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-amber-400 inline-block"></span>Action</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-orange-500 inline-block"></span>Minor Flood</span>
+          <span class="flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full bg-rose-500 inline-block"></span>Moderate+</span>
+        </div>
+        <select id="basemapSelect" onchange="switchBasemap(this.value)" class="bg-storm-800 border border-slate-700 rounded px-2 py-1 text-xs text-slate-200">
+          <option value="esriDark">Esri Dark Gray</option>
+          <option value="esriTopo">Esri World Topo</option>
+          <option value="esriStreet">Esri World Street</option>
+          <option value="esriSat">Esri World Imagery</option>
+        </select>
+      </div>
+      <div id="map" class="flex-1 min-h-[440px] w-full"></div>
+    </div>
+
+    <!-- Inspector Column: Selected Gauge + Full Hydrograph -->
+    <div class="lg:col-span-5 flex flex-col gap-4">
+      <div class="bg-storm-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <div class="text-[11px] uppercase tracking-wider text-amber-300 font-semibold" id="selCounty">Los Angeles County</div>
+            <h3 class="text-base font-bold text-white" id="selName">Los Angeles River at Sepulveda Dam</h3>
+            <div class="text-xs text-slate-400 mt-0.5" id="selMeta">USGS Site: 11092450</div>
+          </div>
+          <span id="selStatusBadge" class="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-800 text-slate-200">--</span>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 my-3">
+          <div class="bg-storm-800/80 border border-slate-700/70 rounded-xl p-2.5">
+            <div class="text-[11px] text-slate-400">Current Stage</div>
+            <div class="text-xl font-bold text-white" id="selStage">-- ft</div>
+          </div>
+          <div class="bg-storm-800/80 border border-slate-700/70 rounded-xl p-2.5">
+            <div class="text-[11px] text-slate-400">Discharge Flow</div>
+            <div class="text-xl font-bold text-sky-300" id="selFlow">-- cfs</div>
+          </div>
+          <div class="bg-storm-800/80 border border-slate-700/70 rounded-xl p-2.5">
+            <div class="text-[11px] text-slate-400">Action Stage</div>
+            <div class="text-xl font-bold text-amber-300" id="selAction">--</div>
+          </div>
+        </div>
+
+        <div id="thresholdInfo" class="text-[11px] text-slate-400 bg-storm-800/50 rounded-lg px-3 py-2 border border-slate-800 hidden"></div>
+      </div>
+
+      <!-- Full Historical Hydrograph -->
+      <div class="bg-storm-900 border border-slate-800 rounded-2xl p-4 shadow-xl flex-1 flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <h3 class="text-sm font-bold text-white">Historical Hydrograph</h3>
+          <div class="flex items-center gap-1 text-xs">
+            <button onclick="setRange(1)" class="rng-btn px-2 py-1 rounded bg-storm-800 hover:bg-storm-700 text-slate-300" data-days="1">24h</button>
+            <button onclick="setRange(2)" class="rng-btn px-2 py-1 rounded bg-amber-600 text-white" data-days="2">48h</button>
+            <button onclick="setRange(7)" class="rng-btn px-2 py-1 rounded bg-storm-800 hover:bg-storm-700 text-slate-300" data-days="7">7d</button>
+            <button onclick="setRange(30)" class="rng-btn px-2 py-1 rounded bg-storm-800 hover:bg-storm-700 text-slate-300" data-days="30">30d</button>
+          </div>
+        </div>
+        <div class="relative flex-1 min-h-[280px]">
+          <canvas id="hydroChart"></canvas>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Searchable Station Table -->
+  <section class="max-w-[1680px] w-full mx-auto px-4 pb-8">
+    <div class="bg-storm-900 border border-slate-800 rounded-2xl p-4 shadow-xl">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+        <h2 class="text-sm font-bold text-white">All Monitored LA, Ventura &amp; Santa Barbara USGS Gauges (<span id="tableCount">0</span>)</h2>
+        <input id="searchInput" type="text" oninput="renderTable()" placeholder="Search river, creek, county, or USGS ID..." class="bg-storm-800 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-400 w-72 focus:outline-none focus:border-amber-500" />
+      </div>
+      <div class="overflow-x-auto max-h-[340px]">
+        <table class="w-full text-left text-xs border-collapse">
+          <thead class="sticky top-0 bg-storm-800 text-slate-300 uppercase text-[11px]">
+            <tr>
+              <th class="py-2 px-3">USGS ID</th>
+              <th class="py-2 px-3">Station Name</th>
+              <th class="py-2 px-3">County</th>
+              <th class="py-2 px-3">Stage (ft)</th>
+              <th class="py-2 px-3">Flow (cfs)</th>
+              <th class="py-2 px-3">Updated</th>
+              <th class="py-2 px-3">Status</th>
+            </tr>
+          </thead>
+          <tbody id="stationTableBody" class="divide-y divide-slate-800/80"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <script>
+    const USGS_IV_API = 'https://waterservices.usgs.gov/nwis/iv/';
+    const NWPS_API = 'https://api.water.noaa.gov/nwps/v1';
+
+    const COUNTY_MAP = {
+      '06037': 'Los Angeles',
+      '06111': 'Ventura',
+      '06083': 'Santa Barbara'
+    };
+
+    const FOCUS_CARDS = [
+      { id: '11092450', label: 'LA River @ Sepulveda Dam', area: 'Los Angeles' },
+      { id: '11098000', label: 'Arroyo Seco nr Pasadena', area: 'Los Angeles' },
+      { id: '11085000', label: 'San Gabriel R bl Santa Fe Dam', area: 'Los Angeles' },
+      { id: '11118500', label: 'Ventura R nr Ventura', area: 'Ventura' },
+      { id: '11113000', label: 'Sespe Creek nr Fillmore', area: 'Ventura' },
+      { id: '11119750', label: 'Mission Ck @ Mission St', area: 'Santa Barbara' },
+      { id: '11119500', label: 'Carpinteria Ck nr Carpinteria', area: 'Santa Barbara' },
+      { id: '11120000', label: 'Atascadero Ck nr Goleta', area: 'Santa Barbara' }
+    ];
+
+    let allGauges = [];
+    let selectedId = '11092450';
+    let currentDays = 2;
+    let countyFilter = 'all';
+    let hydroChart = null;
+    let miniCharts = {};
+
+    const basemaps = {
+      esriDark: L.layerGroup([
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+          attribution: 'Tiles &copy; Esri', maxZoom: 16
+        }),
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}', {
+          maxZoom: 16
+        })
+      ]),
+      esriTopo: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri', maxZoom: 19
+      }),
+      esriStreet: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri', maxZoom: 19
+      }),
+      esriSat: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        attribution: 'Tiles &copy; Esri', maxZoom: 19
+      })
+    };
+
+    const map = L.map('map', {
+      center: [34.25, -119.05],
+      zoom: 9,
+      layers: [basemaps.esriDark]
+    });
+    const markerLayer = L.layerGroup().addTo(map);
+
+    function switchBasemap(key) {
+      Object.values(basemaps).forEach(l => map.removeLayer(l));
+      basemaps[key].addTo(map);
+    }
+
+    function setCountyFilter(county) {
+      countyFilter = county;
+      document.querySelectorAll('.cnt-btn').forEach(btn => {
+        const active = btn.id === `cnt-${county}`;
+        btn.className = active
+          ? 'cnt-btn px-2.5 py-1 rounded-full bg-amber-600/30 text-amber-200 border border-amber-500/50 font-medium'
+          : 'cnt-btn px-2.5 py-1 rounded-full bg-storm-800 hover:bg-storm-700 text-slate-200 border border-slate-700';
+      });
+      renderMap();
+      renderTable();
+      if (county === 'Los Angeles') map.setView([34.12, -118.22], 10);
+      else if (county === 'Ventura') map.setView([34.35, -119.05], 10);
+      else if (county === 'Santa Barbara') map.setView([34.48, -119.85], 10);
+      else map.setView([34.25, -119.05], 9);
+    }
+
+    function titleCase(str) {
+      return (str || '').replace(/\w\S*/g, w => w[0].toUpperCase() + w.slice(1).toLowerCase());
+    }
+
+    function getState(g) {
+      const s = g.stage;
+      if (s === null || s === undefined) return { label: 'Flow / No Stage', color: '#38bdf8', badge: 'bg-sky-500/20 text-sky-300 border border-sky-500/40' };
+      if (g.moderate && s >= g.moderate) return { label: 'Moderate Flood', color: '#f43f5e', badge: 'bg-rose-500/20 text-rose-300 border border-rose-500/40' };
+      if (g.minor && s >= g.minor) return { label: 'Minor Flood', color: '#f97316', badge: 'bg-orange-500/20 text-orange-300 border border-orange-500/40' };
+      if (g.action && s >= g.action) return { label: 'Action Stage', color: '#fbbf24', badge: 'bg-amber-500/20 text-amber-300 border border-amber-500/40' };
+      return { label: 'Normal', color: '#34d399', badge: 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' };
+    }
+
+    async function fetchSoCalUsgs() {
+      const usgsUrl = `${USGS_IV_API}?format=json&countyCd=06037,06083,06111&parameterCd=00065,00060&siteStatus=active`;
+      const nwpsUrl = `${NWPS_API}/gauges?bbox.xmin=-120.7&bbox.ymin=33.7&bbox.xmax=-117.6&bbox.ymax=35.0&srid=EPSG_4326`;
+
+      const [usgsRes, nwpsRes] = await Promise.allSettled([fetch(usgsUrl), fetch(nwpsUrl)]);
+      if (usgsRes.status !== 'fulfilled' || !usgsRes.value.ok) {
+        throw new Error('Failed to fetch USGS gauges');
+      }
+      const usgsData = await usgsRes.value.json();
+
+      // Optional NWPS flood category / lid enrichment by usgsId
+      const nwpsByUsgs = {};
+      if (nwpsRes.status === 'fulfilled' && nwpsRes.value.ok) {
+        try {
+          const nwpsData = await nwpsRes.value.json();
+          for (const ng of (nwpsData.gauges || [])) {
+            if (ng.usgsId) nwpsByUsgs[ng.usgsId] = ng;
+          }
+        } catch (_) {}
+      }
+
+      const sites = {};
+      for (const ts of (usgsData?.value?.timeSeries || [])) {
+        const src = ts.sourceInfo || {};
+        const code = src.siteCode?.[0]?.value;
+        if (!code) continue;
+        const loc = src.geoLocation?.geogLocation || {};
+        const props = src.siteProperty || [];
+        const countyProp = props.find(p => p.name === 'countyCd')?.value;
+        const county = COUNTY_MAP[countyProp] || 'Southern California';
+        const varCode = ts.variable?.variableCode?.[0]?.value;
+        const values = ts.values?.[0]?.value || [];
+        const latest = values.length ? values[values.length - 1] : {};
+        let val = parseFloat(latest.value);
+        if (Number.isNaN(val) || val <= -99999) val = null;
+
+        if (!sites[code]) {
+          const nwps = nwpsByUsgs[code];
+          sites[code] = {
+            usgsId: code,
+            lid: nwps?.lid || null,
+            name: titleCase(src.siteName || `USGS ${code}`),
+            county,
+            latitude: loc.latitude,
+            longitude: loc.longitude,
+            stage: null,
+            flow: null,
+            timestamp: latest.dateTime || null,
+            action: null,
+            minor: null,
+            moderate: null,
+            major: null,
+            floodCategory: nwps?.status?.observed?.floodCategory || null
+          };
+        }
+        if (varCode === '00065' && val !== null) {
+          sites[code].stage = val;
+          sites[code].timestamp = latest.dateTime || sites[code].timestamp;
+        } else if (varCode === '00060' && val !== null) {
+          sites[code].flow = val;
+          sites[code].timestamp = latest.dateTime || sites[code].timestamp;
+        }
+      }
+
+      return Object.values(sites).sort((a, b) => a.county.localeCompare(b.county) || a.name.localeCompare(b.name));
+    }
+
+    async function fetchUsgsHistory(siteNo, days) {
+      const end = new Date();
+      const start = new Date(end.getTime() - days * 86400000);
+      const startStr = start.toISOString().slice(0, 10);
+      const endStr = end.toISOString().slice(0, 10);
+      const url = `${USGS_IV_API}?format=json&sites=${encodeURIComponent(siteNo)}&parameterCd=00065,00060&startDT=${startStr}&endDT=${endStr}`;
+      const res = await fetch(url);
+      const data = await res.json();
+      const seriesMap = {};
+      for (const ts of (data?.value?.timeSeries || [])) {
+        const vcode = ts.variable?.variableCode?.[0]?.value;
+        for (const pt of (ts.values?.[0]?.value || [])) {
+          const t = pt.dateTime;
+          const val = parseFloat(pt.value);
+          if (Number.isNaN(val) || val <= -99999) continue;
+          if (!seriesMap[t]) seriesMap[t] = { timestamp: t, stage: null, flow: null };
+          if (vcode === '00065') seriesMap[t].stage = val;
+          else if (vcode === '00060') seriesMap[t].flow = val;
+        }
+      }
+      return Object.values(seriesMap).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    }
+
+    async function refreshAll() {
+      document.getElementById('lastUpdated').textContent = 'Refreshing...';
+      try {
+        allGauges = await fetchSoCalUsgs();
+        updateLaBanner();
+        renderCorridorCards();
+        renderMap();
+        renderTable();
+        selectStation(selectedId, false);
+        document.getElementById('lastUpdated').textContent = 'Updated ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      } catch (err) {
+        console.error(err);
+        document.getElementById('lastUpdated').textContent = 'Update error';
+      }
+    }
+
+    function updateLaBanner() {
+      const la = allGauges.find(g => g.usgsId === '11092450') || allGauges[0];
+      if (!la) return;
+      const st = getState(la);
+      document.getElementById('laStage').textContent = la.stage !== null ? `${la.stage.toFixed(2)} ft` : '-- ft';
+      document.getElementById('laFlow').textContent = la.flow !== null ? `• ${la.flow.toLocaleString()} cfs` : '';
+      const badge = document.getElementById('laBadge');
+      badge.textContent = st.label;
+      badge.className = `text-xs font-semibold px-2 py-0.5 rounded ${st.badge}`;
+    }
+
+    function renderCorridorCards() {
+      const strip = document.getElementById('corridorStrip');
+      const cards = FOCUS_CARDS.map(fc => {
+        const g = allGauges.find(x => x.usgsId === fc.id);
+        return { fc, g };
+      }).filter(x => x.g);
+
+      strip.innerHTML = cards.map(({ fc, g }) => {
+        const st = getState(g);
+        const isSel = g.usgsId === selectedId;
+        return `
+          <div onclick="selectStation('${g.usgsId}', true)" class="cursor-pointer bg-storm-900 border ${isSel ? 'border-amber-400 ring-1 ring-amber-400/40' : 'border-slate-800 hover:border-slate-600'} rounded-2xl p-3 shadow transition">
+            <div class="flex items-start justify-between gap-2 mb-1">
+              <div class="min-w-0">
+                <div class="text-[10px] uppercase tracking-wider text-amber-300 font-semibold truncate">${fc.area} &bull; ${g.usgsId}</div>
+                <div class="text-xs font-bold text-white truncate">${fc.label}</div>
+              </div>
+              <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded ${st.badge} shrink-0">${st.label}</span>
+            </div>
+            <div class="flex items-baseline gap-2 mb-1.5">
+              <span class="text-lg font-bold text-white">${g.stage !== null ? g.stage.toFixed(2) + ' ft' : '--'}</span>
+              <span class="text-[11px] text-sky-300">${g.flow !== null ? g.flow.toLocaleString() + ' cfs' : ''}</span>
+            </div>
+            <div class="h-20 relative">
+              <canvas id="mini-${g.usgsId}"></canvas>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      cards.forEach(({ g }, idx) => {
+        setTimeout(() => loadMiniChart(g), idx * 90);
+      });
+    }
+
+    async function loadMiniChart(g) {
+      const canvas = document.getElementById(`mini-${g.usgsId}`);
+      if (!canvas) return;
+      try {
+        const rows = await fetchUsgsHistory(g.usgsId, 2);
+        const pts = rows.filter(r => r.stage !== null).map(r => ({ x: new Date(r.timestamp), y: r.stage }));
+        if (miniCharts[g.usgsId]) miniCharts[g.usgsId].destroy();
+        miniCharts[g.usgsId] = new Chart(canvas.getContext('2d'), {
+          type: 'line',
+          data: {
+            datasets: [{
+              data: pts,
+              borderColor: '#f59e0b',
+              backgroundColor: 'rgba(245, 158, 11, 0.14)',
+              borderWidth: 1.8,
+              pointRadius: 0,
+              fill: true,
+              tension: 0.25
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            animation: false,
+            plugins: { legend: { display: false }, tooltip: { enabled: false } },
+            scales: {
+              x: { type: 'time', display: false },
+              y: {
+                display: true,
+                ticks: { color: '#64748b', font: { size: 9 }, maxTicksLimit: 3 },
+                grid: { color: 'rgba(51,65,85,0.25)' }
+              }
+            }
+          }
+        });
+      } catch (e) {
+        console.warn('Mini chart error', g.usgsId, e);
+      }
+    }
+
+    function renderMap() {
+      markerLayer.clearLayers();
+      const visible = countyFilter === 'all' ? allGauges : allGauges.filter(g => g.county === countyFilter);
+      visible.forEach(g => {
+        if (!g.latitude || !g.longitude) return;
+        const st = getState(g);
+        const isSel = g.usgsId === selectedId;
+        const m = L.circleMarker([g.latitude, g.longitude], {
+          radius: isSel ? 9 : 6.5,
+          color: isSel ? '#ffffff' : st.color,
+          weight: isSel ? 2.5 : 1.5,
+          fillColor: st.color,
+          fillOpacity: 0.88
+        });
+        m.bindTooltip(
+          `<b>${g.name}</b><br/>${g.county} County &bull; USGS ${g.usgsId}<br/>Stage: ${g.stage !== null ? g.stage.toFixed(2) + ' ft' : '--'} | Flow: ${g.flow !== null ? g.flow.toLocaleString() + ' cfs' : '--'}`,
+          { direction: 'top' }
+        );
+        m.on('click', () => selectStation(g.usgsId, false));
+        m.addTo(markerLayer);
+      });
+    }
+
+    function renderTable() {
+      const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
+      const filtered = allGauges.filter(g => {
+        if (countyFilter !== 'all' && g.county !== countyFilter) return false;
+        if (!q) return true;
+        return g.name.toLowerCase().includes(q) || g.usgsId.toLowerCase().includes(q) || g.county.toLowerCase().includes(q);
+      });
+      document.getElementById('tableCount').textContent = filtered.length;
+      const tbody = document.getElementById('stationTableBody');
+      tbody.innerHTML = filtered.map(g => {
+        const st = getState(g);
+        const isSel = g.usgsId === selectedId;
+        const tsTxt = g.timestamp ? new Date(g.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '--';
+        return `
+          <tr onclick="selectStation('${g.usgsId}', true)" class="cursor-pointer hover:bg-storm-800/70 ${isSel ? 'bg-amber-500/10' : ''}">
+            <td class="py-2 px-3 font-mono text-amber-300">${g.usgsId}</td>
+            <td class="py-2 px-3 font-medium text-white">${g.name}</td>
+            <td class="py-2 px-3 text-slate-300">${g.county}</td>
+            <td class="py-2 px-3 font-semibold text-white">${g.stage !== null ? g.stage.toFixed(2) : '--'}</td>
+            <td class="py-2 px-3 text-sky-300">${g.flow !== null ? g.flow.toLocaleString() : '--'}</td>
+            <td class="py-2 px-3 text-slate-400">${tsTxt}</td>
+            <td class="py-2 px-3"><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${st.badge}">${st.label}</span></td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function setRange(days) {
+      currentDays = days;
+      document.querySelectorAll('.rng-btn').forEach(b => {
+        const active = Number(b.dataset.days) === days;
+        b.className = active
+          ? 'rng-btn px-2 py-1 rounded bg-amber-600 text-white'
+          : 'rng-btn px-2 py-1 rounded bg-storm-800 hover:bg-storm-700 text-slate-300';
+      });
+      loadMainChart(selectedId, currentDays);
+    }
+
+    function selectStation(usgsId, panMap = false) {
+      const g = allGauges.find(x => x.usgsId === usgsId) || allGauges[0];
+      if (!g) return;
+      selectedId = g.usgsId;
+      const st = getState(g);
+
+      document.getElementById('selCounty').textContent = `${g.county} County`;
+      document.getElementById('selName').textContent = g.name;
+      document.getElementById('selMeta').textContent = `USGS Site: ${g.usgsId}${g.lid ? ' • NWPS: ' + g.lid : ''}`;
+      const badge = document.getElementById('selStatusBadge');
+      badge.textContent = st.label;
+      badge.className = `px-2.5 py-1 rounded-full text-xs font-bold ${st.badge}`;
+
+      document.getElementById('selStage').textContent = g.stage !== null ? `${g.stage.toFixed(2)} ft` : '-- ft';
+      document.getElementById('selFlow').textContent = g.flow !== null ? `${g.flow.toLocaleString()} cfs` : '-- cfs';
+      document.getElementById('selAction').textContent = g.action ? `${g.action} ft` : 'N/A';
+
+      if (panMap && g.latitude && g.longitude) {
+        map.setView([g.latitude, g.longitude], 11, { animate: true });
+      }
+      renderMap();
+      renderTable();
+      loadMainChart(g.usgsId, currentDays);
+    }
+
+    async function loadMainChart(usgsId, days) {
+      try {
+        const rows = await fetchUsgsHistory(usgsId, days);
+        const stagePts = rows.filter(r => r.stage !== null).map(r => ({ x: new Date(r.timestamp), y: r.stage }));
+        const flowPts = rows.filter(r => r.flow !== null).map(r => ({ x: new Date(r.timestamp), y: r.flow }));
+
+        const ctx = document.getElementById('hydroChart').getContext('2d');
+        if (hydroChart) hydroChart.destroy();
+        hydroChart = new Chart(ctx, {
+          type: 'line',
+          data: {
+            datasets: [
+              {
+                label: 'Stage (ft)',
+                data: stagePts,
+                yAxisID: 'y',
+                borderColor: '#f59e0b',
+                backgroundColor: 'rgba(245, 158, 11, 0.14)',
+                borderWidth: 2,
+                pointRadius: 0,
+                fill: true,
+                tension: 0.25
+              },
+              {
+                label: 'Flow (cfs)',
+                data: flowPts,
+                yAxisID: 'y1',
+                borderColor: '#38bdf8',
+                borderWidth: 1.5,
+                pointRadius: 0,
+                fill: false,
+                tension: 0.25
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+              legend: { labels: { color: '#cbd5e1', boxWidth: 12, font: { size: 11 } } }
+            },
+            scales: {
+              x: {
+                type: 'time',
+                ticks: { color: '#94a3b8', font: { size: 10 }, maxTicksLimit: 7 },
+                grid: { color: 'rgba(51,65,85,0.25)' }
+              },
+              y: {
+                position: 'left',
+                title: { display: true, text: 'Stage (ft)', color: '#f59e0b', font: { size: 10 } },
+                ticks: { color: '#f59e0b', font: { size: 10 } },
+                grid: { color: 'rgba(51,65,85,0.25)' }
+              },
+              y1: {
+                position: 'right',
+                title: { display: true, text: 'Flow (cfs)', color: '#38bdf8', font: { size: 10 } },
+                ticks: { color: '#38bdf8', font: { size: 10 } },
+                grid: { drawOnChartArea: false }
+              }
+            }
+          }
+        });
+      } catch (err) {
+        console.warn('Main chart error', err);
+      }
+    }
+
+    refreshAll();
+    setInterval(refreshAll, 5 * 60 * 1000);
+  </script>
+</body>
+</html>
