@@ -601,6 +601,17 @@
     }
 
 
+    function getFilteredStreams() {
+      let list = [...allStreams];
+      if (activeFilter === 'guadalupe') {
+        list = list.filter(s => (s.watershed || '').toLowerCase().includes('guadalupe') || (s.name || '').toLowerCase().includes('guadalupe'));
+      }
+      if (document.getElementById('toggleSantaCruz')?.checked) {
+        list = list.concat(santaCruzStreams);
+      }
+      return list;
+    }
+
     function renderMapMarkers() {
       gaugeLayer.clearLayers();
       
