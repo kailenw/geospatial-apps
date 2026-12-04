@@ -114,6 +114,7 @@
       <button onclick="selectStation('RIOC1', true)" class="px-2.5 py-1 rounded-full bg-storm-800 hover:bg-storm-700 text-slate-200 border border-slate-700">Forestville (Hacienda)</button>
       <button onclick="selectStation('MWEC1', true)" class="px-2.5 py-1 rounded-full bg-storm-800 hover:bg-storm-700 text-slate-200 border border-slate-700">Forestville (Mirabel)</button>
       <button onclick="selectStation('AUSC1', true)" class="px-2.5 py-1 rounded-full bg-storm-800 hover:bg-storm-700 text-slate-200 border border-slate-700">Austin Creek (Cazadero)</button>
+      <button onclick="selectStation('SSAC1', true)" class="px-2.5 py-1 rounded-full bg-storm-800 hover:bg-storm-700 text-slate-200 border border-slate-700">Santa Rosa Creek</button>
     </div>
   </header>
 
@@ -203,7 +204,7 @@
         <table class="w-full text-left text-xs border-collapse">
           <thead class="sticky top-0 bg-storm-800 text-slate-300 uppercase text-[11px]">
             <tr>
-              <th class="py-2 px-3">NWPS ID</th>
+              <th class="py-2 px-3">Gauge ID</th>
               <th class="py-2 px-3">Station Name</th>
               <th class="py-2 px-3">Area / Watershed</th>
               <th class="py-2 px-3">Stage (ft)</th>
@@ -270,6 +271,7 @@
 
 
     const NWPS_API = 'https://api.water.noaa.gov/nwps/v1';
+    const USGS_IV_API = 'https://waterservices.usgs.gov/nwis/iv/';
     const SONOMA_NWPS_LIDS = {
       GUEC1: { watershed: 'Russian River (Guerneville)', corridorOrder: 1, action: 29.0, minor: 32.0, moderate: 35.0, major: 40.0 },
       RIOC1: { watershed: 'Russian River (Forestville / Hacienda)', corridorOrder: 2, action: 31.0, minor: null, moderate: null, major: null },
@@ -285,46 +287,142 @@
       LSEC1: { watershed: 'Laguna de Santa Rosa', corridorOrder: 12, action: null, minor: null, moderate: null, major: null }
     };
 
+    const OUT_OF_COUNTY_NWPS = /napa|putah|berryessa|conn |novato|walker creek|carneros|huichica|hopper|garnett|york creek|ritchey|st\. helena|yountville|calistoga|dunaweal|brazos|lodi lane/i;
+
+    function titleCase(str) {
+      return (str || '').replace(/\w\S*/g, w => w[0].toUpperCase() + w.slice(1).toLowerCase());
+    }
+
     async function fetchSonomaGaugesDirect() {
-      const url = `${NWPS_API}/gauges?bbox.xmin=-123.35&bbox.ymin=38.25&bbox.xmax=-122.45&bbox.ymax=38.85&srid=EPSG_4326`;
+      const nwpsUrl = `${NWPS_API}/gauges?bbox.xmin=-123.55&bbox.ymin=38.10&bbox.xmax=-122.30&bbox.ymax=38.90&srid=EPSG_4326`;
+      const usgsUrl = `${USGS_IV_API}?format=json&countyCd=06097&parameterCd=00065,00060&siteStatus=active`;
+
+      const [nwpsRes, usgsRes] = await Promise.allSettled([fetch(nwpsUrl), fetch(usgsUrl)]);
+      const gauges = [];
+      const seenCoords = [];
+      const isNearExisting = (lat, lon) => seenCoords.some(([a, b]) => Math.abs(a - lat) < 0.0005 && Math.abs(b - lon) < 0.0005);
+
+      if (nwpsRes.status === 'fulfilled' && nwpsRes.value.ok) {
+        const data = await nwpsRes.value.json();
+        for (const g of (data.gauges || [])) {
+          const lid = g.lid;
+          const meta = SONOMA_NWPS_LIDS[lid];
+          const inSonomaBox = g.latitude >= 38.18 && g.latitude <= 38.86 && g.longitude >= -123.55 && g.longitude <= -122.40;
+          if (!meta && (!inSonomaBox || OUT_OF_COUNTY_NWPS.test(g.name || ''))) continue;
+
+          const obs = g.status?.observed || {};
+          const fc = g.status?.forecast || {};
+          let stage = obs.primary;
+          if (stage == null || stage <= -900) stage = null;
+          const flowKcfs = obs.secondary;
+          const flow = (flowKcfs != null && flowKcfs > -900) ? Math.round(flowKcfs * 1000 * 10) / 10 : null;
+          if (!meta && stage === null && flow === null) continue;
+
+          let fcStage = fc.primary;
+          if (fcStage == null || fcStage <= -900) fcStage = null;
+          if (g.latitude && g.longitude) seenCoords.push([g.latitude, g.longitude]);
+
+          gauges.push({
+            gageId: lid,
+            source: 'nwps',
+            usgsId: g.usgsId || null,
+            name: g.name,
+            latitude: g.latitude,
+            longitude: g.longitude,
+            watershed: meta ? meta.watershed : 'Sonoma County (NWPS)',
+            corridorOrder: meta ? meta.corridorOrder : 100,
+            stage,
+            flow,
+            forecastPeakStage: fcStage,
+            forecastPeakTime: fc.validTime,
+            timestamp: obs.validTime,
+            floodCategory: obs.floodCategory,
+            th1_direct: meta ? meta.action : null,
+            th2_direct: meta ? meta.minor : null,
+            th3_direct: meta ? meta.moderate : null,
+            th4_direct: meta ? meta.major : null,
+            hasForecast: ['GUEC1', 'HEAC1', 'GEYC1', 'RIOC1'].includes(lid)
+          });
+        }
+      }
+
+      if (usgsRes.status === 'fulfilled' && usgsRes.value.ok) {
+        const usgsData = await usgsRes.value.json();
+        const usgsSites = {};
+        for (const ts of (usgsData?.value?.timeSeries || [])) {
+          const src = ts.sourceInfo || {};
+          const code = src.siteCode?.[0]?.value;
+          if (!code) continue;
+          const loc = src.geoLocation?.geogLocation || {};
+          const varCode = ts.variable?.variableCode?.[0]?.value;
+          const values = ts.values?.[0]?.value || [];
+          const latest = values.length ? values[values.length - 1] : {};
+          let val = parseFloat(latest.value);
+          if (Number.isNaN(val) || val <= -99999) val = null;
+
+          if (!usgsSites[code]) {
+            usgsSites[code] = {
+              gageId: `USGS-${code}`,
+              source: 'usgs',
+              usgsId: code,
+              name: titleCase(src.siteName || `USGS ${code}`),
+              latitude: loc.latitude,
+              longitude: loc.longitude,
+              watershed: 'Sonoma County (USGS)',
+              corridorOrder: 50,
+              stage: null,
+              flow: null,
+              forecastPeakStage: null,
+              forecastPeakTime: null,
+              timestamp: latest.dateTime || null,
+              floodCategory: null,
+              th1_direct: null,
+              th2_direct: null,
+              th3_direct: null,
+              th4_direct: null,
+              hasForecast: false
+            };
+          }
+          if (varCode === '00065' && val !== null) {
+            usgsSites[code].stage = val;
+            usgsSites[code].timestamp = latest.dateTime || usgsSites[code].timestamp;
+          } else if (varCode === '00060' && val !== null) {
+            usgsSites[code].flow = val;
+            usgsSites[code].timestamp = latest.dateTime || usgsSites[code].timestamp;
+          }
+        }
+        for (const s of Object.values(usgsSites)) {
+          if (s.latitude && s.longitude && isNearExisting(s.latitude, s.longitude)) continue;
+          gauges.push(s);
+        }
+      }
+
+      gauges.sort((a, b) => a.corridorOrder - b.corridorOrder || (a.name || '').localeCompare(b.name || ''));
+      return { streams: gauges, count: gauges.length };
+    }
+
+    async function fetchUsgsHistoryDirect(siteNo, days = 7) {
+      const end = new Date();
+      const start = new Date(end.getTime() - days * 86400000);
+      const startStr = start.toISOString().slice(0, 10);
+      const endStr = end.toISOString().slice(0, 10);
+      const url = `${USGS_IV_API}?format=json&sites=${encodeURIComponent(siteNo)}&parameterCd=00065,00060&startDT=${startStr}&endDT=${endStr}`;
       const res = await fetch(url);
       const data = await res.json();
-      const gauges = [];
-      for (const g of (data.gauges || [])) {
-        const lid = g.lid;
-        if (!SONOMA_NWPS_LIDS[lid]) continue;
-        const meta = SONOMA_NWPS_LIDS[lid];
-        const obs = g.status?.observed || {};
-        const fc = g.status?.forecast || {};
-        let stage = obs.primary;
-        if (stage == null || stage <= -900) stage = null;
-        const flowKcfs = obs.secondary;
-        const flow = (flowKcfs != null && flowKcfs > -900) ? Math.round(flowKcfs * 1000 * 10) / 10 : null;
-        let fcStage = fc.primary;
-        if (fcStage == null || fcStage <= -900) fcStage = null;
-        gauges.push({
-          gageId: lid,
-          usgsId: g.usgsId,
-          name: g.name,
-          latitude: g.latitude,
-          longitude: g.longitude,
-          watershed: meta.watershed,
-          corridorOrder: meta.corridorOrder,
-          stage,
-          flow,
-          forecastPeakStage: fcStage,
-          forecastPeakTime: fc.validTime,
-          timestamp: obs.validTime,
-          floodCategory: obs.floodCategory,
-          th1_direct: meta.action,
-          th2_direct: meta.minor,
-          th3_direct: meta.moderate,
-          th4_direct: meta.major,
-          hasForecast: ['GUEC1', 'HEAC1', 'GEYC1', 'RIOC1'].includes(lid)
-        });
+      const seriesMap = {};
+      for (const ts of (data?.value?.timeSeries || [])) {
+        const vcode = ts.variable?.variableCode?.[0]?.value;
+        for (const pt of (ts.values?.[0]?.value || [])) {
+          const t = pt.dateTime;
+          const val = parseFloat(pt.value);
+          if (Number.isNaN(val) || val <= -99999) continue;
+          if (!seriesMap[t]) seriesMap[t] = { timestamp: t, value: null, rating: null };
+          if (vcode === '00065') seriesMap[t].value = val;
+          else if (vcode === '00060') seriesMap[t].rating = val;
+        }
       }
-      gauges.sort((a, b) => a.corridorOrder - b.corridorOrder);
-      return { streams: gauges, count: gauges.length };
+      const rows = Object.values(seriesMap).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+      return { gageId: `USGS-${siteNo}`, observed: rows, forecast: [] };
     }
 
     async function fetchNwpsHistoryDirect(lid) {
@@ -496,15 +594,16 @@
       sonomaGauges.forEach(g => {
         if (!g.latitude || !g.longitude) return;
         const st = getState(g);
+        const isSel = g.gageId === selectedLid;
         const isFocus = ['GUEC1', 'RIOC1', 'MWEC1', 'AUSC1'].includes(g.gageId);
         const m = L.circleMarker([g.latitude, g.longitude], {
-          radius: isFocus ? 10 : 7,
-          color: isFocus ? '#34d399' : '#0f172a',
-          weight: isFocus ? 3 : 1.5,
+          radius: isSel ? 10 : isFocus ? 9 : 6.5,
+          color: isSel ? '#ffffff' : isFocus ? '#34d399' : '#0f172a',
+          weight: isSel ? 3 : isFocus ? 2.5 : 1.5,
           fillColor: st.color,
           fillOpacity: 0.9
         });
-        m.bindTooltip(`<b>${g.name}</b><br/>Stage: ${g.stage ?? '--'} ft${g.flow ? ' | ' + Math.round(g.flow) + ' cfs' : ''}`, { direction: 'top' });
+        m.bindTooltip(`<b>${g.name}</b><br/>${g.gageId} &bull; Stage: ${g.stage !== null ? g.stage.toFixed(2) + ' ft' : '--'}${g.flow ? ' | ' + Math.round(g.flow).toLocaleString() + ' cfs' : ''}`, { direction: 'top' });
         m.on('click', () => selectStation(g.gageId, false));
         m.addTo(markerLayer);
       });
@@ -530,11 +629,15 @@
       if (pan && g.latitude && g.longitude) {
         map.flyTo([g.latitude, g.longitude], 12, { duration: 0.7 });
       }
+      renderMap();
+      renderTable();
 
       const st = getState(g);
       document.getElementById('selWatershed').textContent = g.watershed;
       document.getElementById('selName').textContent = g.name;
-      document.getElementById('selMeta').textContent = `NWPS ID: ${g.gageId}`;
+      document.getElementById('selMeta').textContent = g.source === 'usgs'
+        ? `USGS Site: ${g.usgsId}`
+        : `NWPS ID: ${g.gageId}${g.usgsId ? ' • USGS: ' + g.usgsId : ''}`;
       const badge = document.getElementById('selStatusBadge');
       badge.textContent = st.label;
       badge.className = `px-2.5 py-1 rounded-full text-xs font-bold ${st.badge}`;
@@ -552,7 +655,9 @@
       }
 
       try {
-        const json = await fetchNwpsHistoryDirect(lid);
+        const json = g.source === 'usgs'
+          ? await fetchUsgsHistoryDirect(g.usgsId, 7)
+          : await fetchNwpsHistoryDirect(lid);
         const obsPts = (json.observed || []).map(p => ({ x: new Date(p.timestamp), y: p.value }));
         const flowPts = (json.observed || []).filter(p => p.rating !== null).map(p => ({ x: new Date(p.timestamp), y: p.rating }));
         const fcPts = (json.forecast || []).map(p => ({ x: new Date(p.timestamp), y: p.value }));
